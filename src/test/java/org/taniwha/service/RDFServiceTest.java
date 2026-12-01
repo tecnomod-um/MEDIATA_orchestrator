@@ -49,6 +49,25 @@ class RDFServiceTest {
     }
 
     @Test
+    void integrationPreservesPartialFailureWithoutExposingInternalDetails() throws Exception {
+        var integration = spy(svc);
+        doThrow(new IOException("private filesystem path")).when(integration).writeCsv("mapping");
+        var writeFailure = integration.integrateMappings("mapping");
+        assertThat(writeFailure).usingRecursiveComparison().isEqualTo(new org.taniwha.dto.SemanticIntegrationResponseDTO(
+                false, "Failed to save CSV", false, "Skipped RDF generation because CSV write failed"));
+        verify(integration, never()).generateRdf();
+
+        doNothing().when(integration).writeCsv("mapping");
+        doThrow(new IllegalStateException("private upstream details")).when(integration).generateRdf();
+        assertThat(integration.integrateMappings("mapping")).usingRecursiveComparison().isEqualTo(new org.taniwha.dto.SemanticIntegrationResponseDTO(
+                true, "CSV saved successfully", false, "RDF generation failed"));
+
+        doReturn("RDF generated").when(integration).generateRdf();
+        assertThat(integration.integrateMappings("mapping")).usingRecursiveComparison().isEqualTo(new org.taniwha.dto.SemanticIntegrationResponseDTO(
+                true, "CSV saved successfully", true, "RDF generated"));
+    }
+
+    @Test
     void getClassSuggestions_filtersByQuery_andHandlesErrors() {
         ResponseEntity<List<String>> ok = new ResponseEntity<>(
                 Arrays.asList("FooType", "Other"),

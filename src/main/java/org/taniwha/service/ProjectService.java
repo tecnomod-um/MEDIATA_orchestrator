@@ -4,6 +4,7 @@ import org.taniwha.model.NodeMetadataDataset;
 
 import org.springframework.stereotype.Service;
 import org.taniwha.dto.ProjectDTO;
+import org.taniwha.dto.ProjectSummaryDTO;
 import org.taniwha.dto.SaveProjectRequestDTO;
 import org.taniwha.model.NodeInfo;
 import org.taniwha.model.NodeMetadata;
@@ -45,6 +46,13 @@ public class ProjectService {
         this.nodeRepository = nodeRepository;
         this.nodeService = nodeService;
         this.provenanceService = provenanceService;
+    }
+
+    public List<ProjectSummaryDTO> listProjectSummaries() {
+        return projectRepository.findAll().stream()
+                .map(project -> new ProjectSummaryDTO(project.getId(), project.getName(),
+                        project.getDescription(), normalizeNodeIds(project.getNodeIds())))
+                .toList();
     }
 
     public List<ProjectDTO> listProjects() {

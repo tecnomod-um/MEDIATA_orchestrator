@@ -15,7 +15,7 @@ class SecurePoolRosterControllerTest {
     private final NodeService nodes=mock(NodeService.class);
     private final NodeAccessService access=mock(NodeAccessService.class);
     private final JwtTokenUtil tokens=mock(JwtTokenUtil.class);
-    private final SecurePoolRosterController controller=new SecurePoolRosterController(nodes,access,tokens);
+    private final SecurePoolRosterController controller=new SecurePoolRosterController(nodes,access,tokens,new org.taniwha.service.SecurePoolParticipantService(nodes));
 
     @Test void userMustHaveAccessToEveryDistinctActiveParticipant() {
         node("a","key-a");node("b","key-b");

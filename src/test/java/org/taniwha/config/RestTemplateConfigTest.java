@@ -80,6 +80,53 @@ class RestTemplateConfigTest {
     }
 
     @Test
+    void nodeClientDoesNotFollowRedirects() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var followed = new AtomicBoolean();
+        var redirectStatus = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/start", exchange -> {
+            exchange.getResponseHeaders().set("Location", "/secret");
+            exchange.sendResponseHeaders(redirectStatus.get(), -1); exchange.close();
+        });
+        server.createContext("/secret", exchange -> {
+            followed.set(true); exchange.sendResponseHeaders(200, -1); exchange.close();
+        });
+        server.start();
+        try {
+            var client = new RestTemplateConfig().getNodeProxyRestTemplate();
+            var headers = new org.springframework.http.HttpHeaders();
+            headers.setBearerAuth("local-test-token");
+            for (int status : new int[]{301, 302, 303, 307, 308}) {
+                redirectStatus.set(status);
+                for (var method : new org.springframework.http.HttpMethod[]{org.springframework.http.HttpMethod.GET, org.springframework.http.HttpMethod.POST}) {
+                    var response = client.exchange("http://127.0.0.1:" + server.getAddress().getPort() + "/start", method,
+                            new org.springframework.http.HttpEntity<>(headers), String.class);
+                    assertThat(response.getStatusCode().value()).isEqualTo(status);
+                    assertThat(followed).isFalse();
+                }
+            }
+        } finally { server.stop(0); }
+    }
+
+    @Test
+    void nodeTransportDoesNotAutomaticallyReplayABusyWrite() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            exchange.getResponseHeaders().set("Retry-After", "0");
+            exchange.sendResponseHeaders(503, -1); exchange.close();
+        });
+        server.start();
+        try {
+            var client = new RestTemplateConfig().getNodeProxyRestTemplate();
+            assertThatThrownBy(() -> client.postForEntity("http://127.0.0.1:" + server.getAddress().getPort() + "/", "operation", String.class))
+                    .isInstanceOf(org.springframework.web.client.HttpServerErrorException.ServiceUnavailable.class);
+            assertThat(requests).hasValue(1);
+        } finally { server.stop(0); }
+    }
+
+    @Test
     void restTemplate_isConfiguredWithPooledHttpClient() throws Exception {
 
         RestTemplate restTemplate = new RestTemplateConfig().getRestTemplate();

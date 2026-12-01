@@ -89,7 +89,7 @@ class NodeProxyControllerIT {
         TrustedNodeSignatureService trustedNodeMessageSecurityService = new TrustedNodeSignatureService();
 
         RestTemplateConfig restTemplateConfig = mock(RestTemplateConfig.class);
-        when(restTemplateConfig.getNodeProxyRestTemplate()).thenReturn(new RestTemplate());
+        when(restTemplateConfig.getNodeProxyRestTemplate()).thenReturn(new RestTemplateConfig().getNodeProxyRestTemplate());
 
         mockMvc = MockMvcBuilders.standaloneSetup(
                 new NodeProxyController(
@@ -346,6 +346,19 @@ class NodeProxyControllerIT {
                 .andExpect(header().string("X-Node-Proxy", "true"));
     }
 
+    @Test
+    void proxyDoesNotFollowRedirectsAndVerifiesTheOriginalSignedResponse() throws Exception {
+        responseStatus = 302;
+        mockMvc.perform(get("/nodes/proxy/node1/taniwha/api/files/datasets")
+                        .header("Authorization", "Bearer central-token")
+                        .header("X-Node-Authorization", "Bearer node-token"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("X-Node-Proxy", "true"));
+        assertEquals(1, capturedRequests.size());
+        assertEquals("/taniwha/api/files/datasets", capturedRequests.get(0).path());
+        assertEquals("Bearer node-token", capturedRequests.get(0).authorization());
+    }
+
     private void handleRequest(HttpExchange exchange) throws IOException {
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         capturedRequests.add(new CapturedRequest(
@@ -367,6 +380,7 @@ class NodeProxyControllerIT {
         }
 
         byte[] bytes = responseBody.getBytes(StandardCharsets.UTF_8);
+        if (responseStatus == 302) exchange.getResponseHeaders().add("Location", "/redirected");
         String timestamp = Long.toString(System.currentTimeMillis() / 1000);
         String contentHash = sha256Base64(bytes);
         String nonce = exchange.getRequestHeaders().getFirst("X-Taniwha-Nonce");

@@ -55,30 +55,6 @@ public class RDFController {
     @PostMapping("/semanticintegration")
     public ResponseEntity<SemanticIntegrationResponseDTO> uploadMappings(@RequestBody String csvText) {
         logger.debug("Received mapping CSV ({} bytes)", csvText.length());
-        boolean csvSaved;
-        String csvMsg;
-        try {
-            rdfService.writeCsv(csvText);
-            csvSaved = true;
-            csvMsg = "CSV saved successfully";
-        } catch (IOException e) {
-            csvSaved = false;
-            csvMsg = "Failed to save CSV: " + e.getMessage();
-        }
-
-        boolean rdfGen = false;
-        String rdfMsg;
-        if (csvSaved) {
-            try {
-                String body = rdfService.generateRdf();
-                rdfGen = true;
-                rdfMsg = body;
-            } catch (Exception e) {
-                rdfMsg = "RDF generation failed: " + e.getMessage();
-            }
-        } else
-            rdfMsg = "Skipped RDF generation because CSV write failed";
-        SemanticIntegrationResponseDTO result = new SemanticIntegrationResponseDTO(csvSaved, csvMsg, rdfGen, rdfMsg);
-        return ResponseEntity.ok(result);
+        return ResponseEntity.ok(rdfService.integrateMappings(csvText));
     }
 }

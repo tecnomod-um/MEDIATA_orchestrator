@@ -8,6 +8,7 @@ import org.taniwha.dto.SecurePoolRosterRequest;
 import org.taniwha.model.NodeInfo;
 import org.taniwha.service.NodeService;
 import org.taniwha.service.NodeAccessService;
+import org.taniwha.service.SecurePoolParticipantService;
 import org.taniwha.util.JwtTokenUtil;
 import java.util.*;
 
@@ -18,9 +19,12 @@ public class SecurePoolRosterController {
     private final NodeService nodes;
     private final NodeAccessService access;
     private final JwtTokenUtil tokens;
+    private final SecurePoolParticipantService participants;
 
-    public SecurePoolRosterController(NodeService nodes,NodeAccessService access,JwtTokenUtil tokens) {
+    public SecurePoolRosterController(NodeService nodes,NodeAccessService access,JwtTokenUtil tokens,
+                                      SecurePoolParticipantService participants) {
         this.nodes=nodes;this.access=access;this.tokens=tokens;
+        this.participants=participants;
     }
 
     @PostMapping("/participants")
@@ -46,16 +50,7 @@ public class SecurePoolRosterController {
     }
 
     private List<SecurePoolParticipant> roster(List<String> ids) {
-        if(ids==null || ids.size()<2 || ids.size()>16 || ids.stream().anyMatch(Objects::isNull)
-                || new HashSet<>(ids).size()!=ids.size()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Two to sixteen distinct nodes are required");
-        var result=new ArrayList<SecurePoolParticipant>();var keys=new HashSet<String>();
-        for(String id:ids.stream().sorted().toList()) {
-            NodeInfo node=nodes.findNodeById(id);
-            if(node==null || !Boolean.TRUE.equals(node.getActive()) || node.getPublicKey()==null || !keys.add(node.getPublicKey()))
-                throw new ResponseStatusException(HttpStatus.CONFLICT,"Node identities must be active and distinct");
-            result.add(new SecurePoolParticipant(id,node.getPublicKey()));
-        }
-        return List.copyOf(result);
+        return participants.participants(ids);
     }
 
     private static String bearer(String value) {

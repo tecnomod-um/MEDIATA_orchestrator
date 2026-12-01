@@ -7,15 +7,18 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.UnknownContentTypeException;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.taniwha.config.RestTemplateConfig;
 import org.taniwha.dto.FieldMetadataDTO;
 import org.taniwha.dto.OntologyTermDTO;
+import org.taniwha.dto.SemanticIntegrationResponseDTO;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -90,7 +93,18 @@ public class RDFService {
     }
 
     public List<OntologyTermDTO> getClassSuggestions(String query) {
-        if (!pythonAllowAttemptOrProbe()) {
+        return getClassSuggestions(query, null);
+    }
+
+    public List<OntologyTermDTO> getClassSuggestionsStrict(String query) {
+        LookupStatus status = new LookupStatus();
+        List<OntologyTermDTO> result = getClassSuggestions(query, status);
+        status.requireValid();
+        return result;
+    }
+
+    private List<OntologyTermDTO> getClassSuggestions(String query, LookupStatus status) {
+        if (status == null && !pythonAllowAttemptOrProbe()) {
             logger.debug("[RDFService] rdf-builder unavailable; returning empty class list");
             return Collections.emptyList();
         }
@@ -107,6 +121,11 @@ public class RDFService {
             markPythonSuccess();
             if (response.getStatusCode().is2xxSuccessful()) {
                 List<String> types = response.getBody();
+                if (status != null && (types == null || types.stream()
+                        .anyMatch(type -> type == null || type.isBlank()))) {
+                    status.fail(DependencyServiceException.Kind.INVALID_RESPONSE);
+                    return Collections.emptyList();
+                }
                 if (types != null) {
                     int idCounter = 1;
                     for (String type : types) {
@@ -121,21 +140,38 @@ public class RDFService {
                     }
                 }
             } else {
+                fail(status, DependencyServiceException.Kind.UNAVAILABLE);
                 logger.debug("[RDFService] Non-200 from rdf-builder fetching types: {} => {}",
                         url, response.getStatusCode());
             }
         } catch (ResourceAccessException e) {
+            fail(status, DependencyServiceException.Kind.UNAVAILABLE);
             markPythonFailure();
             logger.debug("[RDFService] rdf-builder unreachable fetching types: {}", shortMsg(e));
         } catch (RestClientException e) {
+            recordClientFailure(status, e);
             markPythonFailure();
             logger.debug("[RDFService] rdf-builder error fetching types: {}", shortMsg(e));
+        } catch (ClassCastException | NullPointerException e) {
+            if (status == null) throw e;
+            status.fail(DependencyServiceException.Kind.INVALID_RESPONSE);
         }
         return suggestions;
     }
 
     public List<FieldMetadataDTO> getClassFields(String type) {
-        if (!pythonAllowAttemptOrProbe()) {
+        return getClassFields(type, null);
+    }
+
+    public List<FieldMetadataDTO> getClassFieldsStrict(String type) {
+        LookupStatus status = new LookupStatus();
+        List<FieldMetadataDTO> result = getClassFields(type, status);
+        status.requireValid();
+        return result;
+    }
+
+    private List<FieldMetadataDTO> getClassFields(String type, LookupStatus status) {
+        if (status == null && !pythonAllowAttemptOrProbe()) {
             logger.debug("[RDFService] rdf-builder unavailable; returning empty fields for type '{}'", type);
             return Collections.emptyList();
         }
@@ -149,9 +185,20 @@ public class RDFService {
             markPythonSuccess();
             if (response.getStatusCode().is2xxSuccessful()) {
                 List<Map<String, Object>> body = response.getBody();
+                if (status != null && body == null) {
+                    status.fail(DependencyServiceException.Kind.INVALID_RESPONSE);
+                    return Collections.emptyList();
+                }
                 List<FieldMetadataDTO> result = new ArrayList<>();
                 if (body != null) {
                     for (Map<String, Object> m : body) {
+                        if (status != null && (m == null
+                                || !(m.get("name") instanceof String name) || name.isBlank()
+                                || (m.containsKey("optional") && !(m.get("optional") instanceof Boolean))
+                                || (m.get("type") != null && !(m.get("type") instanceof String)))) {
+                            status.fail(DependencyServiceException.Kind.INVALID_RESPONSE);
+                            return Collections.emptyList();
+                        }
                         String name = (String) m.get("name");
                         boolean optional = Boolean.TRUE.equals(m.get("optional"));
                         String typeStr = m.get("type") != null ? m.get("type").toString() : "";
@@ -160,20 +207,38 @@ public class RDFService {
                 }
                 return result;
             } else {
+                fail(status, DependencyServiceException.Kind.UNAVAILABLE);
                 logger.debug("[RDFService] Non-200 from rdf-builder for class fields: {} => {}",
                         url, response.getStatusCode());
             }
         } catch (ResourceAccessException e) {
+            fail(status, DependencyServiceException.Kind.UNAVAILABLE);
             markPythonFailure();
             logger.debug("[RDFService] rdf-builder unreachable for class fields: {}", shortMsg(e));
         } catch (RestClientException e) {
+            recordClientFailure(status, e);
             markPythonFailure();
             logger.debug("[RDFService] rdf-builder error for class fields: {}", shortMsg(e));
+        } catch (ClassCastException | NullPointerException e) {
+            if (status == null) throw e;
+            status.fail(DependencyServiceException.Kind.INVALID_RESPONSE);
         }
         return Collections.emptyList();
     }
 
     public List<OntologyTermDTO> getSNOMEDTermSuggestions(String query) {
+        return getSNOMEDTermSuggestions(query, null);
+    }
+
+    public List<OntologyTermDTO> getSNOMEDTermSuggestionsStrict(String query) {
+        LookupStatus status = new LookupStatus();
+        List<OntologyTermDTO> result = getSNOMEDTermSuggestions(query, status);
+        // Fallback searches may recover useful matches; an incomplete empty search is not a no-match.
+        if (result.isEmpty()) status.requireValid();
+        return result;
+    }
+
+    private List<OntologyTermDTO> getSNOMEDTermSuggestions(String query, LookupStatus status) {
         String q = safe(query).trim();
         if (q.isEmpty()) return Collections.emptyList();
 
@@ -185,7 +250,7 @@ public class RDFService {
 
         for (String variant : searchVariants) {
             for (OntologySearchRequest request : buildSearchRequests(variant)) {
-                List<OntologyTermDTO> items = executeSnowstormSearch(request);
+                List<OntologyTermDTO> items = executeSnowstormSearch(request, status);
                 for (OntologyTermDTO item : items) {
                     if (item == null) continue;
                     String iri = safe(item.getIri());
@@ -198,6 +263,23 @@ public class RDFService {
         }
 
         return suggestions;
+    }
+
+    public synchronized SemanticIntegrationResponseDTO integrateMappings(String csvText) {
+        try {
+            writeCsv(csvText);
+        } catch (IOException e) {
+            logger.error("Mapping CSV could not be saved", e);
+            return new SemanticIntegrationResponseDTO(false, "Failed to save CSV", false,
+                    "Skipped RDF generation because CSV write failed");
+        }
+        try {
+            return new SemanticIntegrationResponseDTO(true, "CSV saved successfully", true, generateRdf());
+        } catch (Exception e) {
+            logger.error("RDF generation failed", e);
+            return new SemanticIntegrationResponseDTO(true, "CSV saved successfully", false,
+                    "RDF generation failed");
+        }
     }
 
     public void writeCsv(String csvText) throws IOException {
@@ -328,7 +410,7 @@ public class RDFService {
         return s == null ? "" : s;
     }
 
-    private List<OntologyTermDTO> executeSnowstormSearch(OntologySearchRequest request) {
+    private List<OntologyTermDTO> executeSnowstormSearch(OntologySearchRequest request, LookupStatus status) {
         RestTemplate restTemplate = restTemplateConfig.getRestTemplate();
         URI uri = buildSnowstormUri(request);
         try {
@@ -342,6 +424,7 @@ public class RDFService {
             );
             markSnowstormReachable();
             if (!response.getStatusCode().is2xxSuccessful()) {
+                fail(status, DependencyServiceException.Kind.UNAVAILABLE);
                 logger.warn("[RDFService] Snowstorm returned {} for term='{}' via {} ({})",
                         response.getStatusCode(), shortStr(request.query), request.kind, uri);
                 return Collections.emptyList();
@@ -349,39 +432,102 @@ public class RDFService {
 
             Object body = response.getBody();
             if (!(body instanceof Map<?, ?> mapBody)) {
+                fail(status, DependencyServiceException.Kind.INVALID_RESPONSE);
                 return Collections.emptyList();
             }
 
             Object itemsObj = mapBody.get("items");
             if (!(itemsObj instanceof List<?> items)) {
+                fail(status, DependencyServiceException.Kind.INVALID_RESPONSE);
                 return Collections.emptyList();
             }
 
             List<OntologyTermDTO> out = new ArrayList<>();
             int idCounter = 1;
             for (Object rawItem : items) {
-                if (!(rawItem instanceof Map<?, ?> item)) continue;
+                if (!(rawItem instanceof Map<?, ?> item)) {
+                    fail(status, DependencyServiceException.Kind.INVALID_RESPONSE);
+                    continue;
+                }
+                if (status != null && !validSnowstormItemShape(item)) {
+                    status.fail(DependencyServiceException.Kind.INVALID_RESPONSE);
+                    continue;
+                }
                 OntologyTermDTO dto = toOntologyTerm(item, idCounter);
                 if (dto != null) {
                     out.add(dto);
                     idCounter++;
+                } else {
+                    fail(status, DependencyServiceException.Kind.INVALID_RESPONSE);
                 }
             }
             return out;
         } catch (RestClientResponseException e) {
+            fail(status, DependencyServiceException.Kind.UNAVAILABLE);
             markSnowstormReachable();
             logger.warn("[RDFService] Snowstorm search HTTP {} for term='{}' via {} ({}): {}",
                     e.getRawStatusCode(), shortStr(request.query), request.kind, uri, shortResponseBody(e));
             return Collections.emptyList();
         } catch (ResourceAccessException e) {
+            fail(status, DependencyServiceException.Kind.UNAVAILABLE);
             markSnowstormUnreachable();
             logger.warn("[RDFService] Snowstorm not reachable for term='{}' via {} ({}): {}",
                     shortStr(request.query), request.kind, uri, shortMsg(e));
             return Collections.emptyList();
         } catch (Exception e) {
+            if (e instanceof RestClientException clientFailure) recordClientFailure(status, clientFailure);
+            else fail(status, DependencyServiceException.Kind.INVALID_RESPONSE);
             logger.warn("[RDFService] Snowstorm search failed for term='{}' via {} ({}): {}",
                     shortStr(request.query), request.kind, uri, shortMsg(e));
             return Collections.emptyList();
+        }
+    }
+
+    private static boolean validSnowstormItemShape(Map<?, ?> item) {
+        if (!validSnowstormTermFields(item)) return false;
+        Object concept = item.get("concept");
+        return concept == null || concept instanceof Map<?, ?> fields && validSnowstormTermFields(fields);
+    }
+
+    private static boolean validSnowstormTermFields(Map<?, ?> fields) {
+        Object conceptId = fields.get("conceptId");
+        if (conceptId != null && !(conceptId instanceof String) && !(conceptId instanceof Number)) return false;
+        for (String key : List.of("term", "idAndFsnTerm")) {
+            if (fields.get(key) != null && !(fields.get(key) instanceof String)) return false;
+        }
+        for (String key : List.of("pt", "fsn")) {
+            Object value = fields.get(key);
+            if (value != null && (!(value instanceof Map<?, ?> term)
+                    || (term.get("term") != null && !(term.get("term") instanceof String)))) return false;
+        }
+        return true;
+    }
+
+    private static void fail(LookupStatus status, DependencyServiceException.Kind kind) {
+        if (status != null) status.fail(kind);
+    }
+
+    private static void recordClientFailure(LookupStatus status, RestClientException failure) {
+        DependencyServiceException.Kind kind = DependencyServiceException.Kind.UNAVAILABLE;
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof HttpMessageConversionException || cause instanceof UnknownContentTypeException) {
+                kind = DependencyServiceException.Kind.INVALID_RESPONSE;
+                break;
+            }
+        }
+        fail(status, kind);
+    }
+
+    private static final class LookupStatus {
+        private DependencyServiceException.Kind failure;
+
+        void fail(DependencyServiceException.Kind kind) {
+            // A malformed response is actionable even when another fallback was unreachable.
+            if (failure == null || kind == DependencyServiceException.Kind.INVALID_RESPONSE) failure = kind;
+        }
+
+        void requireValid() {
+            if (failure != null) throw new DependencyServiceException(failure);
         }
     }
 

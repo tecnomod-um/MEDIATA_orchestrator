@@ -47,6 +47,23 @@ class ProjectServiceTest {
     }
 
     @Test
+    void listProjectSummariesDoesNotFetchNodeMetadataOrUiCounts() {
+        Project project = new Project();
+        project.setId("p1");
+        project.setName("Clinical project");
+        project.setNodeIds(Arrays.asList(" n1 ", "n1", null, ""));
+        when(projectRepo.findAll()).thenReturn(List.of(project));
+
+        var summaries = svc.listProjectSummaries();
+
+        assertThat(summaries).singleElement().satisfies(summary -> {
+            assertThat(summary.id()).isEqualTo("p1");
+            assertThat(summary.nodeIds()).containsExactly("n1");
+        });
+        verifyNoInteractions(nodeAccessService, userRepo, nodeRepo, nodeService, provenanceService);
+    }
+
+    @Test
     void listProjects_emptyList_returnsEmptyList() {
         when(projectRepo.findAll()).thenReturn(Collections.emptyList());
         when(nodeRepo.count()).thenReturn(0L);

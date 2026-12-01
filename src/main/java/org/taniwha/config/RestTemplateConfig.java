@@ -22,7 +22,8 @@ public class RestTemplateConfig {
 
     public RestTemplateConfig() {
         this.restTemplate = createRestTemplate(REQUEST_TIMEOUT);
-        this.nodeProxyRestTemplate = createRestTemplate(NODE_PROXY_READ_TIMEOUT);
+        // Signed node requests must stay on their route and must not be replayed by the transport.
+        this.nodeProxyRestTemplate = createRestTemplate(NODE_PROXY_READ_TIMEOUT, true);
     }
 
     public RestTemplate getRestTemplate() {
@@ -34,14 +35,18 @@ public class RestTemplateConfig {
     }
 
     private RestTemplate createRestTemplate(Duration readTimeout) {
+        return createRestTemplate(readTimeout, false);
+    }
+
+    private RestTemplate createRestTemplate(Duration readTimeout, boolean signedNodeRequests) {
         PoolingHttpClientConnectionManager connectionManager =
                 PoolingHttpClientConnectionManagerBuilder.create()
                         .setMaxConnTotal(MAX_TOTAL_CONNECTIONS)
                         .setMaxConnPerRoute(MAX_CONNECTIONS_PER_ROUTE)
                         .build();
-        CloseableHttpClient httpClient = HttpClientBuilder.create()
-                .setConnectionManager(connectionManager)
-                .build();
+        HttpClientBuilder builder = HttpClientBuilder.create().setConnectionManager(connectionManager);
+        if (signedNodeRequests) builder.disableRedirectHandling().disableAutomaticRetries();
+        CloseableHttpClient httpClient = builder.build();
         HttpComponentsClientHttpRequestFactory requestFactory =
                 new HttpComponentsClientHttpRequestFactory(httpClient);
         requestFactory.setConnectTimeout(REQUEST_TIMEOUT);

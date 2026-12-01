@@ -31,6 +31,7 @@ class RDFControllerTest {
     @BeforeEach
     void setUp() {
         rdfService = mock(RDFService.class);
+        when(rdfService.integrateMappings(anyString())).thenCallRealMethod();
 
         mvc = MockMvcBuilders
                 .standaloneSetup(new RDFController(rdfService))
@@ -113,7 +114,7 @@ class RDFControllerTest {
                         .content(csv))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.csvSaved").value(false))
-                .andExpect(jsonPath("$.csvMessage").value("Failed to save CSV: disk full"))
+                .andExpect(jsonPath("$.csvMessage").value("Failed to save CSV"))
                 .andExpect(jsonPath("$.rdfGenerated").value(false))
                 .andExpect(jsonPath("$.rdfMessage")
                         .value("Skipped RDF generation because CSV write failed"));
@@ -133,6 +134,6 @@ class RDFControllerTest {
                 .andExpect(jsonPath("$.csvMessage").value("CSV saved successfully"))
                 .andExpect(jsonPath("$.rdfGenerated").value(false))
                 .andExpect(jsonPath("$.rdfMessage")
-                        .value("RDF generation failed: syntax error"));
+                        .value("RDF generation failed"));
     }
 }

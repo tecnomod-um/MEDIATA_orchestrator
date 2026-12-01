@@ -1,0 +1,11 @@
+package org.taniwha.tools;
+
+public record ToolError(Code code, String message, Retry retry, Outcome outcome, String diagnosticId) {
+    public enum Code {
+        AUTHENTICATION_REQUIRED, ACCESS_DENIED, APPROVAL_REQUIRED, INVALID_INPUT, NOT_FOUND,
+        CONFLICT, CAPACITY_EXCEEDED, CAPABILITY_DISABLED, INVALID_DEPENDENCY_RESPONSE, DEPENDENCY_UNAVAILABLE, TIMEOUT, IN_PROGRESS,
+        OUTCOME_UNKNOWN, RESULT_UNAVAILABLE, INTERNAL_ERROR
+    }
+    public enum Retry { NEVER, SAFE_TO_RETRY, SAME_INVOCATION, RECONCILE_FIRST }
+    public enum Outcome { NOT_STARTED, IN_PROGRESS, COMPLETED, UNKNOWN }
+}
