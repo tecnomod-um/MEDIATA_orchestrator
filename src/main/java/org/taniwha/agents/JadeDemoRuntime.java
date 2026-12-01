@@ -28,7 +28,7 @@ public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
     private final ObjectMapper json;
     private final int port,timeoutSeconds;
     private final Semaphore slots=new Semaphore(CAPACITY);
-    private final ConcurrentHashMap<String,InspectionSession> sessions=new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String,InspectionSession<?>> sessions=new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String,AgentController> inspectors=new ConcurrentHashMap<>();
     private AgentContainer container;
     private String gatewayName;
@@ -85,7 +85,22 @@ public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
         if(!running) throw unavailable();
         if(!slots.tryAcquire()) throw new ToolException(ToolError.Code.CAPACITY_EXCEEDED,"The demo agent is busy",
                 ToolError.Retry.SAFE_TO_RETRY,ToolError.Outcome.NOT_STARTED);
-        var session=new InspectionSession(request,ToolCallContext.readOnly(caller),Instant.now().plusSeconds(timeoutSeconds));
+        var session=new InspectionSession<InspectionReport>(request,ToolCallContext.readOnly(caller),Instant.now().plusSeconds(timeoutSeconds));
+        return launch(session,new DiscoveryDemoAgent(session,gatewayName,json));
+    }
+
+    public synchronized CompletableFuture<DatasetSummaryContracts.Report> summarize(ToolCallContext context,
+            DatasetSummaryContracts.Request request, DatasetSummaryPolicy policy) {
+        access.requireUser(context.authentication());
+        if(request==null || policy==null) throw new IllegalArgumentException("Summary request and policy required");
+        if(!running) throw unavailable();
+        if(!slots.tryAcquire()) throw new ToolException(ToolError.Code.CAPACITY_EXCEEDED,"Agents are busy",
+                ToolError.Retry.SAFE_TO_RETRY,ToolError.Outcome.NOT_STARTED);
+        var session=new InspectionSession<DatasetSummaryContracts.Report>(request,policy,context,Instant.now().plusSeconds(timeoutSeconds));
+        return launch(session,new DatasetSummaryAgent(session,gatewayName,json,policy));
+    }
+
+    private <R> CompletableFuture<R> launch(InspectionSession<R> session,jade.core.Agent implementation) {
         sessions.put(session.id,session);
         session.result.whenComplete((result,failure)->{
             sessions.remove(session.id,session); inspectors.remove(session.id); slots.release(); session.cancelWork();
@@ -93,7 +108,7 @@ public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
             workers.purge();
         });
         try {
-            var agent=container.acceptNewAgent(session.agentName,new DiscoveryDemoAgent(session,gatewayName,json));
+            var agent=container.acceptNewAgent(session.agentName,implementation);
             inspectors.put(session.id,agent);
             session.timeout=timer.schedule(()->{
                 if(!session.result.isDone()) { session.fail(ToolError.Code.TIMEOUT,"The read-only agent inspection timed out"); kill(agent); }

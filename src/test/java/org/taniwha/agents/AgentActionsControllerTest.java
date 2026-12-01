@@ -58,10 +58,12 @@ class AgentActionsControllerTest {
         when(provider.getIfAvailable()).thenReturn(service);
         mvc.perform(get("/api/agents/actions").principal(caller))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true))
-                .andExpect(jsonPath("$.actions.length()").value(1))
+                .andExpect(jsonPath("$.actions.length()").value(2))
                 .andExpect(jsonPath("$.actions[0].id").value("inspect-project"))
                 .andExpect(jsonPath("$.actions[0].readOnly").value(true))
-                .andExpect(jsonPath("$.actions[0].maxNodes").value(3));
+                .andExpect(jsonPath("$.actions[0].maxNodes").value(3))
+                .andExpect(jsonPath("$.actions[0].effect").value("READ"))
+                .andExpect(jsonPath("$.actions[1].effect").value("COMPUTE"));
         verifyNoInteractions(service);
     }
 

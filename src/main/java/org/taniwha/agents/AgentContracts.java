@@ -67,11 +67,23 @@ public final class AgentContracts {
             @JsonSubTypes.Type(value = Projects.class, name = "projects.list"),
             @JsonSubTypes.Type(value = ListNodes.class, name = "nodes.list"),
             @JsonSubTypes.Type(value = Metadata.class, name = "nodes.metadata"),
-            @JsonSubTypes.Type(value = Fdp.class, name = "nodes.fdp_metadata")
+            @JsonSubTypes.Type(value = Fdp.class, name = "nodes.fdp_metadata"),
+            @JsonSubTypes.Type(value = SummaryProfile.class, name = "datasets.profile"),
+            @JsonSubTypes.Type(value = SummaryFilter.class, name = "datasets.filter")
     })
-    public sealed interface Command permits Capabilities, Projects, ListNodes, Metadata, Fdp {
+    public sealed interface Command permits Capabilities, Projects, ListNodes, Metadata, Fdp, SummaryProfile, SummaryFilter {
         @JsonIgnore
         String toolName();
+    }
+
+    public record SummaryProfile(@NotNull @Valid NodeToolContracts.Datasets request) implements Command {
+        public SummaryProfile { if (request == null) throw new IllegalArgumentException("Dataset request required"); }
+        @Override @JsonIgnore public String toolName() { return "datasets.profile"; }
+    }
+
+    public record SummaryFilter(@NotNull @Valid NodeToolContracts.FilterDatasets request) implements Command {
+        public SummaryFilter { if (request == null) throw new IllegalArgumentException("Filter request required"); }
+        @Override @JsonIgnore public String toolName() { return "datasets.filter"; }
     }
 
     public record Capabilities() implements Command {

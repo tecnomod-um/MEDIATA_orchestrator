@@ -19,7 +19,7 @@ import java.util.*;
 
 /** Deliberately deterministic: inspect discovery state, then read metadata from at most three nodes. */
 final class DiscoveryDemoAgent extends Agent {
-    private final InspectionSession session;
+    private final InspectionSession<InspectionReport> session;
     private final String gatewayName;
     private final ObjectMapper json;
     private final Deque<Command> plan=new ArrayDeque<>();
@@ -31,7 +31,7 @@ final class DiscoveryDemoAgent extends Agent {
     private Command current;
     private String replyToken;
 
-    DiscoveryDemoAgent(InspectionSession session,String gatewayName,ObjectMapper json) {
+    DiscoveryDemoAgent(InspectionSession<InspectionReport> session,String gatewayName,ObjectMapper json) {
         this.session=session; this.gatewayName=gatewayName; this.json=json;
     }
 

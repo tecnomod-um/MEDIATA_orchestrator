@@ -22,11 +22,11 @@ final class AgentProtocol {
                 && FIPANames.InteractionProtocol.FIPA_REQUEST.equals(message.getProtocol());
     }
     static Command read(ObjectMapper mapper,String content) throws java.io.IOException {
-        if(content==null || content.length()>16000) throw new IllegalArgumentException("Invalid command size");
+        if(content==null || content.length()>64000) throw new IllegalArgumentException("Invalid command size");
         return mapper.readerFor(Command.class).with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
                 DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(content);
     }
-    static ACLMessage request(AID recipient,InspectionSession session,Command command,ObjectMapper mapper) throws java.io.IOException {
+    static ACLMessage request(AID recipient,InspectionSession<?> session,Command command,ObjectMapper mapper) throws java.io.IOException {
         var message=new ACLMessage(ACLMessage.REQUEST);
         message.addReceiver(recipient); message.setConversationId(session.id); message.setReplyWith(UUID.randomUUID().toString());
         message.setProtocol(FIPANames.InteractionProtocol.FIPA_REQUEST); message.setOntology(ONTOLOGY); message.setLanguage(LANGUAGE);

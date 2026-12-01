@@ -21,6 +21,7 @@ class JadeDemoRuntimeTest {
     private final ObjectMapper json=new ObjectMapper().findAndRegisterModules();
     private final DiscoveryTools discovery=mock(DiscoveryTools.class);
     private final NodeMetadataTools metadata=mock(NodeMetadataTools.class);
+    private final NodeDatasetTools datasets=mock(NodeDatasetTools.class);
     private final ToolAccess access=new ToolAccess(mock(UserService.class),mock(ProjectService.class));
     private final org.springframework.security.core.Authentication caller=UsernamePasswordAuthenticationToken.authenticated(
             "alice",null,AuthorityUtils.createAuthorityList("ROLE_USER"));
@@ -35,10 +36,52 @@ class JadeDemoRuntimeTest {
         when(metadata.metadata(any(),any())).thenReturn(new NodeMetadata());
         when(metadata.fdp(any(),any())).thenReturn(new MetadataDocument("text/turtle","@prefix dcat: <http://www.w3.org/ns/dcat#> ."));
         int timeout=test.getTestMethod().orElseThrow().getName().startsWith("deadlines")?2:10;
-        runtime=new JadeDemoRuntime(new ReadToolAdapter(discovery,metadata,json),access,json,port,timeout);
+        runtime=new JadeDemoRuntime(new ReadToolAdapter(discovery,metadata,json,new SummaryToolAdapter(datasets)),access,json,port,timeout);
         runtime.start();
     }
     @AfterEach void stop() { if(runtime!=null) runtime.stop(); }
+
+    @Test void summaryAdaptsToReleasedTypesAndExecutesOnlyTheRequestedCohort() throws Exception {
+        var request=new DatasetSummaryContracts.Request("p1","n1","sample.csv",List.of("Age"),List.of(
+                new DatasetSummaryContracts.Filter("Age",DatasetSummaryContracts.Comparison.GREATER,List.of("18"))));
+        var policy=new DatasetSummaryPolicy();
+        var baseline=json.readTree("""
+                [{"fileName":"sample.csv","disclosurePolicyVersion":4,"disclosureMode":"WHOLE_DATASET",
+                "continuousFeatures":[{"featureName":"Age","count":20,"min":10,"max":80,"mean":45,"median":40}]}]
+                """);
+        var filtered=json.readTree("""
+                [{"fileName":"sample.csv","disclosurePolicyVersion":2,"disclosureMode":"COHORT_AGGREGATES",
+                "continuousFeatures":[{"featureName":"Age","count":12,"min":20,"max":80,"mean":50,"median":42}]}]
+                """);
+        when(datasets.profile(any(),eq(policy.profileRequest(request)))).thenAnswer(call->{
+            call.<ToolCallContext>getArgument(0).requireApproval("datasets.profile",policy.profileRequest(request));
+            return new ProcessingResult(false,null,baseline);
+        });
+        when(datasets.filter(any(),eq(policy.filterRequest(request,baseline)))).thenAnswer(call->{
+            call.<ToolCallContext>getArgument(0).requireApproval("datasets.filter",policy.filterRequest(request,baseline));
+            return new ProcessingResult(false,null,filtered);
+        });
+        var report=runtime.summarize(ToolCallContext.readOnly(caller),request,policy).get(5,TimeUnit.SECONDS);
+        assertThat(report.filtered()).isTrue();
+        assertThat(report.features()).hasSize(1);
+        assertThat(report.features().get(0).mean()).isEqualTo(50);
+        assertThat(report.messages()).hasSize(6);
+        verify(datasets,times(1)).profile(any(),any()); verify(datasets,times(1)).filter(any(),any());
+        assertThat(json.writeValueAsString(report)).doesNotContain("mediata-task-proof","userToken","kerberosTgt");
+    }
+
+    @Test void summaryWithoutFiltersReusesProfileAndNeverCallsFilter() throws Exception {
+        var request=new DatasetSummaryContracts.Request("p1","n1","sample.csv",List.of(),List.of());
+        var baseline=json.readTree("""
+                [{"fileName":"sample.csv","disclosurePolicyVersion":4,"disclosureMode":"WHOLE_DATASET",
+                "continuousFeatures":[{"featureName":"Age","count":20,"mean":45}]}]
+                """);
+        when(datasets.profile(any(),any())).thenReturn(new ProcessingResult(false,null,baseline));
+        var report=runtime.summarize(ToolCallContext.readOnly(caller),request,new DatasetSummaryPolicy()).get(5,TimeUnit.SECONDS);
+        assertThat(report.filtered()).isFalse(); assertThat(report.features()).hasSize(1);
+        assertThat(report.messages()).hasSize(3);
+        verify(datasets,never()).filter(any(),any());
+    }
 
     @Test void realJadeAgentsDiscoverEachOtherAndExchangeCorrelatedFipaMessages() throws Exception {
         var report=runtime.inspect(caller,new InspectionRequest("p1",1)).get(5,TimeUnit.SECONDS);

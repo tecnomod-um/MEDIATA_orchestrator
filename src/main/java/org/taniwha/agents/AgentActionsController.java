@@ -29,7 +29,8 @@ public class AgentActionsController {
         access.requireUser(caller);
         boolean enabled = inspections.getIfAvailable() != null;
         return new Catalogue(enabled, enabled ? List.of(new Action("inspect-project", "Inspect project",
-                "Check accessible node metadata and FDP availability (up to three nodes).", true, 3)) : List.of());
+                "Check accessible node metadata and FDP availability (up to three nodes).", true, 3),
+                new Action("summarize-dataset","Summarize dataset","Compute a bounded, disclosure-controlled dataset summary.",false,1,Effect.COMPUTE)) : List.of());
     }
 
     @PostMapping("/inspections")

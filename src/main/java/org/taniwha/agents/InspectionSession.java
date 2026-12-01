@@ -10,14 +10,18 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /** Host-owned identity and conversation state. None of this object is serialized into ACL content. */
-final class InspectionSession {
+final class InspectionSession<R> {
     final String id = UUID.randomUUID().toString();
     final String agentName = "inspect-" + UUID.randomUUID();
     final String proof = UUID.randomUUID().toString() + UUID.randomUUID();
     final InspectionRequest request;
     final ToolCallContext context;
     final Instant deadline;
-    final CompletableFuture<InspectionReport> result = new CompletableFuture<>();
+    final CompletableFuture<R> result = new CompletableFuture<>();
+    final DatasetSummaryContracts.Request summary;
+    private final DatasetSummaryPolicy summaryPolicy;
+    private com.fasterxml.jackson.databind.JsonNode baseline;
+    private boolean profiled, filtered;
     private final Set<String> seen = new HashSet<>();
     private final Set<String> discoveredNodes = new HashSet<>();
     private final List<MessageTrace> trace = new ArrayList<>();
@@ -26,6 +30,13 @@ final class InspectionSession {
 
     InspectionSession(InspectionRequest request, ToolCallContext context, Instant deadline) {
         this.request=request; this.context=context; this.deadline=deadline;
+        this.summary=null; this.summaryPolicy=null;
+    }
+
+    InspectionSession(DatasetSummaryContracts.Request summary, DatasetSummaryPolicy policy,
+                      ToolCallContext context, Instant deadline) {
+        this.request=new InspectionRequest(summary.projectId(),1); this.context=context; this.deadline=deadline;
+        this.summary=summary; this.summaryPolicy=policy;
     }
 
     boolean active() { return !result.isDone() && Instant.now().isBefore(deadline); }
@@ -38,12 +49,38 @@ final class InspectionSession {
     }
 
     synchronized boolean claim(String replyWith,Command command) {
-        if (!active() || replyWith==null || replyWith.length()>100 || seen.size()>=3+2*request.maxNodes() || !seen.add(replyWith)) return false;
+        if (!active() || replyWith==null || replyWith.length()>100 || seen.size()>=(summary==null?3+2*request.maxNodes():2) || !seen.add(replyWith)) return false;
+        if (summary!=null) {
+            if (command instanceof SummaryProfile profile && !profiled && profile.request().equals(summaryPolicy.profileRequest(summary))) {
+                profiled=true; return true;
+            }
+            if (command instanceof SummaryFilter filter && profiled && !filtered && baseline!=null && !summary.filters().isEmpty()
+                    && filter.request().equals(summaryPolicy.filterRequest(summary,baseline))) {
+                filtered=true; return true;
+            }
+            return false;
+        }
         if (command instanceof ListNodes nodes) return Objects.equals(request.projectId(),nodes.query().projectId());
         if (command instanceof Metadata metadata) return permitted(metadata.node().nodeId(),metadata.node().projectId());
         if (command instanceof Fdp fdp) return fdp.query().resource()==org.taniwha.tools.dto.NodeToolContracts.FdpResource.ROOT
                 && permitted(fdp.query().node().nodeId(),fdp.query().node().projectId());
         return command instanceof Capabilities || command instanceof Projects;
+    }
+
+    synchronized void baseline(com.fasterxml.jackson.databind.JsonNode data) {
+        if (summary!=null) { summaryPolicy.validate(summary,data); baseline=data.deepCopy(); }
+    }
+
+    synchronized ToolCallContext executionContext(Command command) {
+        // The submitted task authorizes only the exact, host-validated aggregate computations.
+        if (summary!=null && command instanceof SummaryProfile profile && profiled
+                && profile.request().equals(summaryPolicy.profileRequest(summary)))
+            return context.withApproval(command.toolName(),profile.request(),java.time.Duration.ofSeconds(120));
+        if (summary!=null && command instanceof SummaryFilter filter && filtered && baseline!=null
+                && filter.request().equals(summaryPolicy.filterRequest(summary,baseline)))
+            return context.withApproval(command.toolName(),filter.request(),java.time.Duration.ofSeconds(120));
+        if (summary!=null) throw new org.springframework.security.access.AccessDeniedException("Command was not admitted by this summary task");
+        return context;
     }
 
     private boolean permitted(String node,String project) {

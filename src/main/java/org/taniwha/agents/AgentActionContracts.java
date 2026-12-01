@@ -12,7 +12,12 @@ import java.util.List;
 public final class AgentActionContracts {
     private AgentActionContracts() { }
 
-    public record Action(String id, String label, String description, boolean readOnly, int maxNodes) { }
+    public enum Effect { READ, COMPUTE }
+    public record Action(String id, String label, String description, boolean readOnly, int maxNodes, Effect effect) {
+        public Action(String id,String label,String description,boolean readOnly,int maxNodes) {
+            this(id,label,description,readOnly,maxNodes,Effect.READ);
+        }
+    }
     public record Catalogue(boolean enabled, List<Action> actions) {
         public Catalogue { actions = List.copyOf(actions); }
     }

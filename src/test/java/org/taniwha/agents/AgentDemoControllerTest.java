@@ -114,6 +114,7 @@ class AgentDemoControllerTest {
                 .withBean(JadeDemoRuntime.class, () -> runtime)
                 .withBean(DiscoveryTools.class, () -> mock(DiscoveryTools.class))
                 .withBean(NodeMetadataTools.class, () -> mock(NodeMetadataTools.class))
+                .withBean(SummaryToolAdapter.class, () -> mock(SummaryToolAdapter.class))
                 .withBean(ObjectMapper.class, () -> json)
                 .withUserConfiguration(AgentDemoController.class, ReadToolAdapter.class);
     }

@@ -31,10 +31,12 @@ class AgentConfigurationTest {
 
         new ApplicationContextRunner().withInitializer(context -> context.setEnvironment(environment))
                 .withUserConfiguration(JadeDemoRuntime.class, ReadToolAdapter.class, AgentDemoController.class,
-                        AgentInspectionService.class)
+                        AgentInspectionService.class,DatasetSummaryService.class,SummaryToolAdapter.class)
                 .run(context -> assertThat(context).hasNotFailed()
                         .doesNotHaveBean(JadeDemoRuntime.class)
                         .doesNotHaveBean(AgentInspectionService.class)
+                        .doesNotHaveBean(DatasetSummaryService.class)
+                        .doesNotHaveBean(SummaryToolAdapter.class)
                         .doesNotHaveBean(ReadToolAdapter.class)
                         .doesNotHaveBean(AgentDemoController.class));
 
