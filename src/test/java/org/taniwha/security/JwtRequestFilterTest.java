@@ -62,6 +62,30 @@ class JwtRequestFilterTest {
     }
 
     @Test
+    void asyncRedispatchReauthenticatesAndDoesNotTrustAnEarlierDispatch() throws Exception {
+        var async=new org.springframework.mock.web.MockHttpServletRequest("POST","/api/agents/demo/inspect");
+        async.setDispatcherType(jakarta.servlet.DispatcherType.ASYNC);
+        async.addHeader("Authorization","Bearer valid-token");
+        when(jwtTokenUtil.getUsernameFromToken("valid-token")).thenReturn("alice");
+        when(applicationContext.getBean(UserService.class)).thenReturn(userService);
+        when(userService.loadUserByUsername("alice")).thenReturn(userDetails);
+        when(userDetails.getUsername()).thenReturn("alice");
+        when(userDetails.getAuthorities()).thenReturn(Collections.emptyList());
+        when(jwtTokenUtil.validateToken("valid-token","alice")).thenReturn(true);
+        try {
+            jwtRequestFilter.doFilter(async,response,filterChain);
+            verify(filterChain).doFilter(async,response);
+            assertThat(SecurityContextHolder.getContext().getAuthentication().getName()).isEqualTo("alice");
+            SecurityContextHolder.clearContext(); clearInvocations(filterChain,response);
+            when(jwtTokenUtil.validateToken("valid-token","alice")).thenReturn(false);
+            jwtRequestFilter.doFilter(async,response,filterChain);
+            verify(filterChain).doFilter(async,response);
+            assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+            verify(jwtTokenUtil,times(2)).validateToken("valid-token","alice");
+        } finally { SecurityContextHolder.clearContext(); }
+    }
+
+    @Test
     void testDoFilterInternal_FilterDisabledBypassesAuthentication() throws ServletException, IOException {
         ReflectionTestUtils.setField(jwtRequestFilter, "jwtFilterEnabled", false);
 
