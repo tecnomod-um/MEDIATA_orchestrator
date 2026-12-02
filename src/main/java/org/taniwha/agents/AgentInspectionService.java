@@ -58,17 +58,17 @@ public class AgentInspectionService {
         var execution = new Execution(caller.getName(), view, future);
         executions.put(view.id(), execution);
         future.whenComplete((report, failure) -> execution.complete(report, failure, clock.instant()));
-        return execution.view;
+        return execution.snapshot();
     }
 
     public synchronized Inspection get(Authentication caller, String id) {
-        return owned(caller, id).view;
+        return owned(caller, id).snapshot();
     }
 
     public synchronized Inspection cancel(Authentication caller, String id) {
         var execution = owned(caller, id);
         execution.cancel(clock.instant());
-        return execution.view;
+        return execution.snapshot();
     }
 
     private Execution owned(Authentication caller, String id) {
@@ -105,6 +105,13 @@ public class AgentInspectionService {
             this.owner = owner; this.view = view; this.future = future;
         }
         boolean running() { return view.state() == State.RUNNING; }
+        Inspection snapshot() {
+            var current=view;
+            var progress=AgentFeedbackFuture.progress(future);
+            if(progress==null) return current;
+            return new Inspection(current.id(),current.action(),current.projectId(),current.state(),current.startedAt(),
+                    current.finishedAt(),current.report(),current.error(),progress);
+        }
         synchronized void complete(AgentContracts.InspectionReport report, Throwable failure, Instant at) {
             if (!running()) return;
             if (failure instanceof CompletionException && failure.getCause() != null) failure = failure.getCause();

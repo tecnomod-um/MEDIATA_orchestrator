@@ -32,5 +32,11 @@ public final class AgentActionContracts {
     }
     public enum State { RUNNING, COMPLETED, PARTIAL, FAILED, CANCELLED }
     public record Inspection(String id, String action, String projectId, State state, Instant startedAt,
-                             Instant finishedAt, AgentContracts.InspectionReport report, ToolError error) { }
+                             Instant finishedAt, AgentContracts.InspectionReport report, ToolError error,
+                             org.taniwha.agents.platform.PlatformContracts.PlanProgress progress) {
+        public Inspection(String id,String action,String projectId,State state,Instant startedAt,Instant finishedAt,
+                          AgentContracts.InspectionReport report,ToolError error) {
+            this(id,action,projectId,state,startedAt,finishedAt,report,error,null);
+        }
+    }
 }

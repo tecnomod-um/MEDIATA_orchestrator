@@ -71,6 +71,51 @@ class SpecialistRuntimeTest {
                 .contains("FAILURE");
     }
 
+    @Test void concurrentUsersShareSpecialistsButKeepHostContextsAndConversationsSeparate() throws Exception {
+        var step=new Step("system.capabilities",1,json.createObjectNode());
+        var barrier=new java.util.concurrent.CyclicBarrier(2);
+        when(bridge.invoke(eq(Role.DISCOVERY),any(),any(),eq(step))).thenAnswer(call->{
+            ToolCallContext context=call.getArgument(1);
+            barrier.await(5,TimeUnit.SECONDS);
+            return json.createObjectNode().put("owner",context.authentication().getName());
+        });
+        var alice=approved(List.of(step));
+        var bobContext=new ToolCallContext(UsernamePasswordAuthenticationToken.authenticated("bob",null,List.of()),"bob-jwt","bob-tgt","bob-call",Set.of());
+        var bob=new ApprovedPlan("bob-plan",scope,List.of(step),List.of(bobContext),Instant.now().plusSeconds(20));
+        var a=runtime.executePlan(alice); var b=runtime.executePlan(bob);
+        var ar=a.get(10,TimeUnit.SECONDS); var br=b.get(10,TimeUnit.SECONDS);
+        assertThat(ar.steps().get(0).result().path("owner").asText()).isEqualTo("alice");
+        assertThat(br.steps().get(0).result().path("owner").asText()).isEqualTo("bob");
+        assertThat(ar.messages().get(0).conversationId()).isNotEqualTo(br.messages().get(0).conversationId());
+        assertThat(json.writeValueAsString(ar)+json.writeValueAsString(br)).doesNotContain("host-jwt-secret","host-tgt-secret","bob-jwt","bob-tgt");
+    }
+
+    @Test void progressReportsAssignmentAcceptanceAndActualWorkerStartBeforeTheToolReturns() throws Exception {
+        var entered=new java.util.concurrent.CountDownLatch(1);
+        var release=new java.util.concurrent.CountDownLatch(1);
+        var events=new java.util.concurrent.CopyOnWriteArrayList<PlanProgress>();
+        var step=new Step("system.capabilities",1,json.createObjectNode());
+        when(bridge.invoke(eq(Role.DISCOVERY),any(),any(),eq(step))).thenAnswer(call->{
+            entered.countDown(); release.await(5,TimeUnit.SECONDS); return json.createObjectNode();
+        });
+        var original=approved(List.of(step));
+        var plan=new ApprovedPlan(original.id(),original.scope(),original.steps(),original.contexts(),original.deadline(),events::add);
+        var future=runtime.executePlan(plan);
+        try {
+            assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
+            var live=events.get(events.size()-1);
+            assertThat(live.events()).extracting(ProgressEvent::stage).contains(ProgressStage.ASSIGNED,ProgressStage.ACCEPTED,ProgressStage.STARTED)
+                    .doesNotContain(ProgressStage.COMPLETED);
+            assertThat(future.isDone()).isFalse();
+        } finally { release.countDown(); }
+        future.get(10,TimeUnit.SECONDS);
+        var finished=events.get(events.size()-1);
+        assertThat(finished.completedSteps()).isEqualTo(1);
+        assertThat(finished.events().get(finished.events().size()-1).actor()).isEqualTo(ProgressActor.COORDINATOR);
+        assertThat(finished.events().get(finished.events().size()-1).stage()).isEqualTo(ProgressStage.COMPLETED);
+        assertThat(json.writeValueAsString(finished)).doesNotContain("host-jwt-secret","host-tgt-secret","mediata-task-proof");
+    }
+
     private ApprovedPlan approved(List<Step> steps) {
         var caller=UsernamePasswordAuthenticationToken.authenticated("alice",null,List.of());
         var contexts=java.util.stream.IntStream.range(0,steps.size()).mapToObj(index->

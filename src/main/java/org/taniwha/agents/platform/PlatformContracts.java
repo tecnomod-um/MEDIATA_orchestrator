@@ -60,7 +60,11 @@ public final class PlatformContracts {
 
     @JsonIgnoreType
     public record ApprovedPlan(String id, Scope scope, List<Step> steps,
-                               List<ToolCallContext> contexts, Instant deadline) {
+                               List<ToolCallContext> contexts, Instant deadline,
+                               java.util.function.Consumer<PlanProgress> observer) {
+        public ApprovedPlan(String id, Scope scope, List<Step> steps, List<ToolCallContext> contexts, Instant deadline) {
+            this(id,scope,steps,contexts,deadline,progress -> { });
+        }
         public ApprovedPlan {
             if (id == null || !id.matches("[A-Za-z0-9_-]{1,128}")) throw new IllegalArgumentException("Invalid plan ID");
             Objects.requireNonNull(scope, "Scope is required");
@@ -72,7 +76,16 @@ public final class PlatformContracts {
                 throw new IllegalArgumentException("Each step requires its own invocation context");
             }
             Objects.requireNonNull(deadline, "Deadline is required");
+            Objects.requireNonNull(observer, "Progress observer is required");
         }
+    }
+
+    public enum ProgressActor { SYSTEM, COORDINATOR, DISCOVERY, TERMINOLOGY, MAPPING, DATA_PREPARATION, HARMONIZATION, SEMANTIC_INTEGRATION, PROVENANCE, ADMINISTRATION }
+    public enum ProgressStage { PLANNED, ASSIGNED, ACCEPTED, STARTED, COMPLETED, SUBMITTED, FAILED, CANCELLED }
+    public record ProgressEvent(long sequence, Instant at, ProgressActor actor, ProgressStage stage,
+                                int step, String tool, String message) { }
+    public record PlanProgress(Instant updatedAt, int totalSteps, int completedSteps, List<ProgressEvent> events) {
+        public PlanProgress { events=List.copyOf(events); if(events.size()>64) throw new IllegalArgumentException("Too many progress events"); }
     }
 
     private static List<Step> copySteps(List<Step> steps) {

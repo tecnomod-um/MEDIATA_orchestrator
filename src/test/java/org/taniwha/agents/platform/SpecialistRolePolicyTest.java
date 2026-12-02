@@ -19,15 +19,15 @@ class SpecialistRolePolicyTest {
         when(availability.enabled(any())).thenReturn(true);
         List<ToolProvider> providers = List.of(mock(DiscoveryTools.class), mock(NodeMetadataTools.class), mock(NodeFileTools.class),
                 mock(NodeDatasetTools.class), mock(MappingTools.class), mock(CsvTools.class), mock(TerminologyTools.class),
-                mock(WorkspaceTools.class), mock(ProvenanceTools.class), mock(SecurePoolingTools.class), mock(FhirTools.class), mock(MappingPreparationTools.class));
+                mock(WorkspaceTools.class), mock(ProvenanceTools.class), mock(SecurePoolingTools.class), mock(FhirTools.class), mock(MappingPreparationTools.class), mock(PlatformHelpTools.class));
         var catalog = new ToolCatalog(providers, availability);
         var policy = new SpecialistRolePolicy(catalog);
         var grouped = catalog.operations().stream().collect(Collectors.groupingBy(d -> policy.roleFor(d.name()),
                 Collectors.mapping(ToolCatalog.Descriptor::name, Collectors.toSet())));
-        assertThat(catalog.operations()).hasSize(47);
+        assertThat(catalog.operations()).hasSize(48);
         assertThat(grouped.get(DISCOVERY)).containsExactlyInAnyOrder("system.capabilities", "projects.list", "nodes.list", "nodes.metadata",
                 "nodes.health", "nodes.connect", "nodes.fdp_metadata", "nodes.dcat_raw", "node_files.list", "node_files.read_elements",
-                "datasets.extract_elements", "datasets.profile", "datasets.filter", "node_jobs.status", "node_jobs.result", "node_jobs.cancel");
+                "datasets.extract_elements", "datasets.profile", "datasets.filter", "node_jobs.status", "node_jobs.result", "node_jobs.cancel", "platform.help");
         assertThat(grouped.get(TERMINOLOGY)).containsExactlyInAnyOrder("terminology.search_snomed", "ontology.search_classes", "ontology.class_fields");
         assertThat(grouped.get(MAPPING)).containsExactlyInAnyOrder("schema.get", "mappings.suggest", "mappings.enrich", "columns.rank_similar", "semantic_cde.score_candidates", "mappings.draft_from_datasets");
         assertThat(grouped.get(DATA_PREPARATION)).containsExactlyInAnyOrder("csv.reformat", "cleaning.validate", "cleaning.normalization_stats", "cleaning.start", "node_files.save_elements");

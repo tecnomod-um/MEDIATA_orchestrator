@@ -26,7 +26,7 @@ class SpecialistDeploymentIT {
         assertThat(capabilities.path("enabled").asBoolean()).isTrue();
         assertThat(capabilities.path("specialists").size()).isEqualTo(8);
         int toolCount=0; for(var specialist:capabilities.path("specialists")) toolCount+=specialist.path("tools").size();
-        assertThat(toolCount).isEqualTo(47);
+        assertThat(toolCount).isEqualTo(48);
         var projects=json.readTree(http.exchange(base+"/api/projects/list",HttpMethod.GET,new HttpEntity<>(headers),String.class).getBody());
         String project=null;
         for(var item:projects) if(item.path("nodesCount").asInt()>0) { project=item.path("id").asText(); break; }

@@ -41,6 +41,46 @@ class JadeDemoRuntimeTest {
     }
     @AfterEach void stop() { if(runtime!=null) runtime.stop(); }
 
+    @Test void inspectionPublishesLiveGatewayActivityBeforeTheToolReturns() throws Exception {
+        var entered=new CountDownLatch(1); var release=new CountDownLatch(1);
+        when(metadata.metadata(any(),any())).thenAnswer(call->{
+            entered.countDown();
+            if(!release.await(5,TimeUnit.SECONDS)) throw new IllegalStateException("Timed out waiting for test release");
+            return new NodeMetadata();
+        });
+        var future=runtime.inspect(caller,new InspectionRequest("p1",1));
+        try {
+            assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
+            assertThat(future).isNotDone();
+            var progress=AgentFeedbackFuture.progress(future);
+            assertThat(progress.totalSteps()).isEqualTo(5);
+            assertThat(progress.events()).extracting(event->event.stage().name()).contains("ASSIGNED","ACCEPTED","STARTED");
+            assertThat(progress.events().get(progress.events().size()-1).stage().name()).isEqualTo("STARTED");
+            assertThat(json.writeValueAsString(progress)).doesNotContain("alice","mediata-task-proof","userToken","kerberosTgt");
+        } finally { release.countDown(); }
+        future.get(5,TimeUnit.SECONDS);
+        assertThat(AgentFeedbackFuture.progress(future).completedSteps()).isEqualTo(5);
+    }
+
+    @Test void summaryPublishesLiveActivityAndRetainsItAfterCompletion() throws Exception {
+        var entered=new CountDownLatch(1); var release=new CountDownLatch(1);
+        var baseline=json.readTree("[{\"fileName\":\"sample.csv\",\"disclosurePolicyVersion\":4,\"disclosureMode\":\"WHOLE_DATASET\",\"continuousFeatures\":[{\"featureName\":\"Age\",\"count\":20,\"mean\":45}]}]");
+        when(datasets.profile(any(),any())).thenAnswer(call->{
+            entered.countDown();
+            if(!release.await(5,TimeUnit.SECONDS)) throw new IllegalStateException("Timed out waiting for test release");
+            return new ProcessingResult(false,null,baseline);
+        });
+        var future=runtime.summarize(ToolCallContext.readOnly(caller),new DatasetSummaryContracts.Request("p1","n1","sample.csv",List.of(),List.of()),new DatasetSummaryPolicy());
+        try {
+            assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
+            assertThat(AgentFeedbackFuture.progress(future).events()).extracting(event->event.stage().name()).contains("ACCEPTED","STARTED");
+            assertThat(future).isNotDone();
+        } finally { release.countDown(); }
+        future.get(5,TimeUnit.SECONDS);
+        assertThat(AgentFeedbackFuture.progress(future).completedSteps()).isEqualTo(1);
+        assertThat(AgentFeedbackFuture.progress(future).events()).last().satisfies(event->assertThat(event.stage().name()).isEqualTo("COMPLETED"));
+    }
+
     @Test void summaryAdaptsToReleasedTypesAndExecutesOnlyTheRequestedCohort() throws Exception {
         var request=new DatasetSummaryContracts.Request("p1","n1","sample.csv",List.of("Age"),List.of(
                 new DatasetSummaryContracts.Filter("Age",DatasetSummaryContracts.Comparison.GREATER,List.of("18"))));

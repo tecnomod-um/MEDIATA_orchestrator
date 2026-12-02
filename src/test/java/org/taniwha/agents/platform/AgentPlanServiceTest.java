@@ -224,15 +224,62 @@ class AgentPlanServiceTest {
     }
 
     @Test
-    void retainsAtMost32PlansGloballyWithoutEvictingReplayProtection() {
-        for (int i = 0; i < 32; i++) {
+    void perUserRetentionQuotaDoesNotBlockAnotherAccountOrEvictReplayProtection() {
+        when(discovery.projects(bob)).thenReturn(List.of(new ProjectSummary("p", "Project", "")));
+        for (int i = 0; i < 16; i++) {
             var plan = propose("test.read");
             service.cancel(alice, plan.id());
         }
         assertThatThrownBy(() -> propose("test.read")).isInstanceOfSatisfying(ToolException.class,
                 error -> assertThat(error.error().code()).isEqualTo(ToolError.Code.CAPACITY_EXCEEDED));
+        assertThat(service.propose(bob,new PlanRequest(scope,List.of(step("test.read")))).state()).isEqualTo(State.AWAITING_CONFIRMATION);
         clock.advance(Duration.ofMinutes(15).plusNanos(1));
         assertThat(propose("test.read").state()).isEqualTo(State.AWAITING_CONFIRMATION);
+    }
+
+    @Test void globalRetentionRemainsBoundedAcrossDifferentAccounts() {
+        when(discovery.projects(any())).thenReturn(List.of(new ProjectSummary("p", "Project", "")));
+        for(int i=0;i<128;i++) {
+            var user=caller("user-"+i);
+            var plan=service.propose(user,new PlanRequest(scope,List.of(step("test.read"))));
+            service.cancel(user,plan.id());
+        }
+        assertThatThrownBy(()->service.propose(alice,new PlanRequest(scope,List.of(step("test.read")))))
+                .isInstanceOfSatisfying(ToolException.class,error->assertThat(error.error().code()).isEqualTo(ToolError.Code.CAPACITY_EXCEEDED));
+    }
+
+    @Test void twoAccountsCanRunIndependentlyAndCannotReadOrCancelEachOthersPlans() {
+        when(discovery.projects(bob)).thenReturn(List.of(new ProjectSummary("p", "Project", "")));
+        var aliceFuture=new CompletableFuture<SpecialistPlatform.PlanReport>();
+        var bobFuture=new CompletableFuture<SpecialistPlatform.PlanReport>();
+        when(runtime.executePlan(any())).thenAnswer(call-> {
+            ApprovedPlan plan=call.getArgument(0);
+            return plan.contexts().get(0).authentication().getName().equals("alice")?aliceFuture:bobFuture;
+        });
+        var a=service.propose(alice,new PlanRequest(scope,List.of(step("test.read"))));
+        var b=service.propose(bob,new PlanRequest(scope,List.of(step("test.read"))));
+        service.run(alice,a.id(),a.fingerprint(),"alice-token",null);
+        service.run(bob,b.id(),b.fingerprint(),"bob-token",null);
+        notFound(()->service.get(alice,b.id())); notFound(()->service.cancel(bob,a.id()));
+        service.cancel(bob,b.id());
+        assertThat(bobFuture.isCancelled()).isTrue(); assertThat(aliceFuture.isDone()).isFalse();
+        aliceFuture.complete(new SpecialistPlatform.PlanReport(List.of(new SpecialistPlatform.StepResult(0,"test.read",Role.DISCOVERY,json.createObjectNode().put("owner","alice"),null)),List.of()));
+        assertThat(service.get(alice,a.id()).state()).isEqualTo(State.COMPLETED);
+        assertThat(service.get(bob,b.id()).state()).isEqualTo(State.CANCELLED);
+    }
+
+    @Test void liveFeedbackIsVisibleOnlyThroughTheOwningPlanAndStopsAfterCancellation() {
+        var plan=propose("test.read"); run(plan);
+        var captured=org.mockito.ArgumentCaptor.forClass(ApprovedPlan.class);
+        verify(runtime).executePlan(captured.capture());
+        var progress=new PlanProgress(Instant.now(),1,0,List.of(new ProgressEvent(1,Instant.now(),ProgressActor.DISCOVERY,ProgressStage.STARTED,0,"test.read","Working on the assigned step.")));
+        captured.getValue().observer().accept(progress);
+        assertThat(service.get(alice,plan.id()).progress()).isEqualTo(progress);
+        notFound(()->service.get(bob,plan.id()));
+        service.cancel(alice,plan.id());
+        captured.getValue().observer().accept(progress);
+        var terminal=service.get(alice,plan.id()).progress().events();
+        assertThat(terminal.get(terminal.size()-1).stage()).isEqualTo(ProgressStage.CANCELLED);
     }
 
     @Test

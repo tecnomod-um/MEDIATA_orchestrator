@@ -97,6 +97,8 @@ public final class SpecialistPlatform implements AutoCloseable {
         final CompletableFuture<PlanReport> future=new CompletableFuture<>();
         final List<StepResult> results=new ArrayList<>();
         final List<MessageTrace> messages=new ArrayList<>();
+        final List<ProgressEvent> events=new ArrayList<>();
+        long sequence;
         AID owner, target;
         String correlation;
         int index, bytes;
@@ -130,7 +132,27 @@ public final class SpecialistPlatform implements AutoCloseable {
             if(future.isDone()) return;
             if(failure!=null && index<plan.steps().size()) results.add(new StepResult(index,
                     plan.steps().get(index).tool(),assigned[index],null,failure));
+            if(failure!=null) {
+                if(index<plan.steps().size()) emit(ProgressActor.valueOf(assigned[index].name()),ProgressStage.FAILED,index,"The step could not be completed.");
+                emit(ProgressActor.COORDINATOR,ProgressStage.FAILED,-1,"Plan stopped after a failed step. No later steps were started.");
+            } else if(results.stream().anyMatch(this::submitted)) {
+                emit(ProgressActor.COORDINATOR,ProgressStage.SUBMITTED,-1,"Remote processing accepted. Its completion must be checked before continuing.");
+            } else emit(ProgressActor.COORDINATOR,ProgressStage.COMPLETED,-1,"All planned steps completed.");
             future.complete(new PlanReport(results,messages));
+        }
+        boolean submitted(StepResult result) {
+            return result.error()==null && result.result()!=null
+                    && bridge.describe(plan.steps().get(result.index())).execution()==ToolOperation.Execution.OPTIONAL_JOB
+                    && result.result().path("accepted").asBoolean(false) && result.result().path("jobId").isTextual()
+                    && !result.result().path("jobId").asText().isBlank();
+        }
+        void emit(ProgressActor actor,ProgressStage stage,int step,String message) {
+            if(events.size()==64) events.remove(0);
+            var now=Instant.now();
+            events.add(new ProgressEvent(++sequence,now,actor,stage,step,step>=0?plan.steps().get(step).tool():null,message));
+            var progress=new PlanProgress(now,plan.steps().size(),(int)results.stream().filter(result->result.error()==null).count(),events);
+            try { plan.observer().accept(progress); }
+            catch(RuntimeException ignored) { /* Feedback must not change the execution outcome. */ }
         }
     }
 
@@ -139,7 +161,11 @@ public final class SpecialistPlatform implements AutoCloseable {
         Coordinator(Session session) { this.session=session; }
         @Override protected void setup() {
             setQueueSize(32);
-            synchronized(session) { session.owner=getAID(); advance(); }
+            synchronized(session) {
+                session.owner=getAID();
+                session.emit(ProgressActor.COORDINATOR,ProgressStage.STARTED,-1,"Coordinator started the plan.");
+                advance();
+            }
             addBehaviour(new CyclicBehaviour(this) {
                 public void action() {
                     var message=receive(); if(message==null) { block(); return; }
@@ -154,10 +180,11 @@ public final class SpecialistPlatform implements AutoCloseable {
                                 && session.pending.error()==null) {
                             session.trace(message);
                             var completed=session.pending; session.results.add(completed); session.pending=null;
+                            boolean submitted=session.submitted(completed);
+                            session.emit(ProgressActor.valueOf(session.assigned[session.index].name()),submitted?ProgressStage.SUBMITTED:ProgressStage.COMPLETED,session.index,
+                                    submitted?"The node accepted a processing job; it has not finished yet.":"Finished the assigned step.");
                             session.index++; session.claimed=false; session.agreed=false;
-                            if(completed.result()!=null && completed.result().path("accepted").asBoolean(false)
-                                    && completed.result().path("jobId").isTextual()
-                                    && !completed.result().path("jobId").asText().isBlank()) session.finish(null);
+                            if(submitted) session.finish(null);
                             else advance();
                         } else if(performative==ACLMessage.FAILURE || performative==ACLMessage.REFUSE) {
                             session.trace(message);
@@ -190,7 +217,10 @@ public final class SpecialistPlatform implements AutoCloseable {
                 request.setProtocol(FIPANames.InteractionProtocol.FIPA_REQUEST); request.setOntology(ONTOLOGY);
                 request.setLanguage("text/plain"); request.setContent(session.reference());
                 request.setReplyByDate(Date.from(session.plan.deadline())); request.addUserDefinedParameter(PROOF,session.proof);
-                session.trace(request); send(request);
+                session.trace(request);
+                session.emit(ProgressActor.COORDINATOR,ProgressStage.ASSIGNED,session.index,
+                        "Assigned the step to the "+role.name().toLowerCase(java.util.Locale.ROOT).replace('_',' ')+" specialist.");
+                send(request);
             } catch(Exception failure) { session.finish(error(ToolError.Code.DEPENDENCY_UNAVAILABLE,ToolError.Outcome.NOT_STARTED)); }
         }
         @Override protected void takeDown() {
@@ -233,6 +263,7 @@ public final class SpecialistPlatform implements AutoCloseable {
                                 reply(request,session,ACLMessage.REFUSE); return;
                             }
                             reply(request,session,ACLMessage.AGREE);
+                            session.emit(ProgressActor.valueOf(role.name()),ProgressStage.ACCEPTED,session.index,"Accepted the assigned step; waiting for a worker.");
                             int index=session.index;
                             try { session.work=workers.submit(()->invoke(session,index,request)); }
                             catch(RejectedExecutionException full) {
@@ -250,6 +281,7 @@ public final class SpecialistPlatform implements AutoCloseable {
             synchronized(session) {
                 if(session.future.isDone()) return;
                 if(session.expired()) { complete(session,index,request,failure(session,ToolError.Code.TIMEOUT,ToolError.Outcome.NOT_STARTED)); return; }
+                session.emit(ProgressActor.valueOf(role.name()),ProgressStage.STARTED,index,"Working on the assigned step.");
             }
             var step=session.plan.steps().get(index);
             boolean mutation=false;

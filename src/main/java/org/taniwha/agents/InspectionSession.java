@@ -17,7 +17,7 @@ final class InspectionSession<R> {
     final InspectionRequest request;
     final ToolCallContext context;
     final Instant deadline;
-    final CompletableFuture<R> result = new CompletableFuture<>();
+    final AgentFeedbackFuture<R> result;
     final DatasetSummaryContracts.Request summary;
     private final DatasetSummaryPolicy summaryPolicy;
     private com.fasterxml.jackson.databind.JsonNode baseline;
@@ -31,12 +31,14 @@ final class InspectionSession<R> {
     InspectionSession(InspectionRequest request, ToolCallContext context, Instant deadline) {
         this.request=request; this.context=context; this.deadline=deadline;
         this.summary=null; this.summaryPolicy=null;
+        this.result=new AgentFeedbackFuture<>(3+2*request.maxNodes());
     }
 
     InspectionSession(DatasetSummaryContracts.Request summary, DatasetSummaryPolicy policy,
                       ToolCallContext context, Instant deadline) {
         this.request=new InspectionRequest(summary.projectId(),1); this.context=context; this.deadline=deadline;
         this.summary=summary; this.summaryPolicy=policy;
+        this.result=new AgentFeedbackFuture<>(summary.filters().isEmpty()?1:2);
     }
 
     boolean active() { return !result.isDone() && Instant.now().isBefore(deadline); }
@@ -90,9 +92,16 @@ final class InspectionSession<R> {
     synchronized void discovered(com.fasterxml.jackson.databind.JsonNode nodes) {
         discoveredNodes.clear();
         if (nodes.isArray()) for (int i=0;i<Math.min(nodes.size(),request.maxNodes());i++) discoveredNodes.add(nodes.get(i).path("nodeId").asText());
+        result.total(3+2*discoveredNodes.size());
     }
 
     synchronized void trace(ACLMessage message,String operation) {
+        switch(message.getPerformative()) {
+            case ACLMessage.REQUEST -> result.event(org.taniwha.agents.platform.PlatformContracts.ProgressStage.ASSIGNED,operation,"Discovery agent requested the next operation.");
+            case ACLMessage.INFORM -> result.event(org.taniwha.agents.platform.PlatformContracts.ProgressStage.COMPLETED,operation,"Operation returned a result.");
+            case ACLMessage.FAILURE, ACLMessage.REFUSE -> result.event(org.taniwha.agents.platform.PlatformContracts.ProgressStage.FAILED,operation,"Operation could not be completed.");
+            default -> { }
+        }
         if (trace.size()<40) trace.add(new MessageTrace(message.getSender()==null?agentName:message.getSender().getLocalName(),
                 message.getAllReceiver().hasNext()?((jade.core.AID)message.getAllReceiver().next()).getLocalName():agentName,
                 ACLMessage.getPerformative(message.getPerformative()),message.getConversationId(),message.getReplyWith(),

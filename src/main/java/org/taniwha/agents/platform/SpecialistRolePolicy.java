@@ -32,7 +32,7 @@ public class SpecialistRolePolicy {
         assign(roles, Role.DISCOVERY, "system.capabilities", "projects.list", "nodes.list", "nodes.metadata",
                 "nodes.health", "nodes.connect", "nodes.fdp_metadata", "nodes.dcat_raw", "node_files.list",
                 "node_files.read_elements", "datasets.extract_elements", "datasets.profile", "datasets.filter",
-                "node_jobs.status", "node_jobs.result", "node_jobs.cancel");
+                "node_jobs.status", "node_jobs.result", "node_jobs.cancel", "platform.help");
         assign(roles, Role.TERMINOLOGY, "terminology.search_snomed", "ontology.search_classes", "ontology.class_fields");
         assign(roles, Role.MAPPING, "schema.get", "mappings.suggest", "mappings.enrich", "columns.rank_similar",
                 "semantic_cde.score_candidates", "mappings.draft_from_datasets");

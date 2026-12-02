@@ -88,6 +88,6 @@ final class DatasetSummaryAgent extends Agent {
         current=command;
         decisions.add(new DatasetSummaryContracts.Decision(command.toolName(),reason));
         var message=AgentProtocol.request(gateway,session,command,json);
-        replyToken=message.getReplyWith(); send(message); session.trace(message,command.toolName());
+        replyToken=message.getReplyWith(); session.trace(message,command.toolName()); send(message);
     }
 }

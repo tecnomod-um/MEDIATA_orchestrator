@@ -35,6 +35,19 @@ class DatasetSummaryServiceTest {
         assertThatThrownBy(()->service.start(context,request)).isInstanceOf(ResponseStatusException.class);
         verifyNoInteractions(runtime);
     }
+    @Test void publishesOnlyTheOwnersLiveActivityAndFreezesItOnCancellation() {
+        prepare();
+        var tracked=new AgentFeedbackFuture<DatasetSummaryContracts.Report>(1);
+        when(runtime.summarize(context,request,policy)).thenReturn(tracked);
+        var started=service.start(context,request);
+        tracked.event(org.taniwha.agents.platform.PlatformContracts.ProgressStage.STARTED,"datasets.profile","Working");
+        assertThat(service.get(alice,started.id()).progress().events()).hasSize(2);
+        var bob=UsernamePasswordAuthenticationToken.authenticated("bob",null,List.of());
+        assertThatThrownBy(()->service.get(bob,started.id())).isInstanceOf(ResponseStatusException.class);
+        var stopped=service.cancel(alice,started.id());
+        tracked.event(org.taniwha.agents.platform.PlatformContracts.ProgressStage.COMPLETED,"datasets.profile","Late result");
+        assertThat(service.get(alice,started.id()).progress()).isEqualTo(stopped.progress());
+    }
     @Test void projectAndNodeAuthorizationAreRequiredBeforeFileAccess() {
         assertThatThrownBy(()->service.start(context,request)).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(files,runtime);

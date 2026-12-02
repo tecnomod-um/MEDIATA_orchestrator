@@ -23,7 +23,13 @@ import static org.taniwha.agents.AgentActionContracts.State;
 public class DatasetSummaryService {
     public record DatasetChoice(String nodeId,String nodeName,String fileName,long sizeBytes) { }
     public record Execution(String id,String action,String projectId,State state,Instant startedAt,
-                            Instant finishedAt,DatasetSummaryContracts.Report report,ToolError error) { }
+                            Instant finishedAt,DatasetSummaryContracts.Report report,ToolError error,
+                            org.taniwha.agents.platform.PlatformContracts.PlanProgress progress) {
+        public Execution(String id,String action,String projectId,State state,Instant startedAt,Instant finishedAt,
+                         DatasetSummaryContracts.Report report,ToolError error) {
+            this(id,action,projectId,state,startedAt,finishedAt,report,error,null);
+        }
+    }
     private final JadeDemoRuntime runtime;
     private final DatasetSummaryPolicy policy;
     private final DiscoveryTools discovery;
@@ -69,13 +75,13 @@ public class DatasetSummaryService {
                 request.projectId(),State.RUNNING,Instant.now(),null,null,null),future);
         tasks.put(task.view.id(),task);
         future.whenComplete(task::complete);
-        return task.view;
+        return task.snapshot();
         }
     }
 
-    public synchronized Execution get(Authentication caller,String id) { return owned(caller,id).view; }
+    public synchronized Execution get(Authentication caller,String id) { return owned(caller,id).snapshot(); }
     public synchronized Execution cancel(Authentication caller,String id) {
-        var task=owned(caller,id); task.cancel(); return task.view;
+        var task=owned(caller,id); task.cancel(); return task.snapshot();
     }
     private Task owned(Authentication caller,String id) {
         access.requireUser(caller); prune();
@@ -102,6 +108,13 @@ public class DatasetSummaryService {
             this.owner=owner; this.request=request; this.view=view; this.future=future;
         }
         boolean running() { return view.state()==State.RUNNING; }
+        Execution snapshot() {
+            var current=view;
+            var progress=AgentFeedbackFuture.progress(future);
+            if(progress==null) return current;
+            return new Execution(current.id(),current.action(),current.projectId(),current.state(),current.startedAt(),
+                    current.finishedAt(),current.report(),current.error(),progress);
+        }
         synchronized void complete(DatasetSummaryContracts.Report report,Throwable failure) {
             if(!running()) return;
             if(failure instanceof CompletionException && failure.getCause()!=null) failure=failure.getCause();

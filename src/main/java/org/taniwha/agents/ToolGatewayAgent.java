@@ -52,6 +52,7 @@ final class ToolGatewayAgent extends Agent {
                                 "The demo accepts only its bounded read-only inspection commands",ToolError.Retry.NEVER,ToolError.Outcome.NOT_STARTED).error());
                         return;
                     }
+                    session.result.event(org.taniwha.agents.platform.PlatformContracts.ProgressStage.ACCEPTED,command.toolName(),"Tool gateway accepted the operation; waiting for a worker.");
                     reply(request,ACLMessage.AGREE,session,null);
                     try {
                         Future<?> work=workers.submit(()->execute(request,session,command));
@@ -69,6 +70,7 @@ final class ToolGatewayAgent extends Agent {
 
     private void execute(ACLMessage request,InspectionSession<?> session,Command command) {
         if(!session.active()) return;
+        session.result.event(org.taniwha.agents.platform.PlatformContracts.ProgressStage.STARTED,command.toolName(),"Discovery agent is executing the operation.");
         int performative=ACLMessage.INFORM;
         String content;
         try {

@@ -70,6 +70,10 @@ class SpecialistPlatformTest {
 
     @Test void submittedExternalJobStopsDelegationBeforeFollowingSteps() throws Exception {
         when(roles.roleFor("harmonization.start")).thenReturn(Role.HARMONIZATION);
+        var jobDescriptor=mock(ToolCatalog.Descriptor.class);
+        when(jobDescriptor.execution()).thenReturn(ToolOperation.Execution.OPTIONAL_JOB);
+        when(jobDescriptor.effect()).thenReturn(ToolOperation.Effect.START_PROCESSING);
+        when(bridge.describe(argThat(step->step!=null && step.tool().equals("harmonization.start")))).thenReturn(jobDescriptor);
         var plan=plan(Instant.now().plusSeconds(10),"harmonization.start","schema.get");
         when(bridge.invoke(eq(Role.HARMONIZATION),any(),any(),any()))
                 .thenReturn(json.createObjectNode().put("accepted",true).put("jobId","owned-job"));

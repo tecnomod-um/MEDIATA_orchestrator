@@ -35,6 +35,8 @@ class DatasetSummaryDeploymentIT {
         assertThat(overview.path("state").asText()).as("Summary execution: %s",overview).isEqualTo("COMPLETED");
         assertThat(overview.at("/report/messages").size()).isEqualTo(3);
         assertThat(overview.at("/report/filtered").asBoolean()).isFalse();
+        assertThat(overview.at("/progress/completedSteps").asInt()).isEqualTo(1);
+        assertThat(overview.at("/progress/events").toString()).contains("ACCEPTED","STARTED","COMPLETED");
         JsonNode feature=null;
         for(var item:overview.at("/report/features")) if("continuous".equals(item.path("type").asText())
                 && item.path("min").isNumber() && item.path("max").isNumber()) { feature=item; break; }
@@ -48,6 +50,8 @@ class DatasetSummaryDeploymentIT {
         assertThat(result.path("state").asText()).as("Filtered execution: %s",result).isEqualTo("COMPLETED");
         assertThat(result.at("/report/filtered").asBoolean()).isTrue();
         assertThat(result.at("/report/messages").size()).isEqualTo(6);
+        assertThat(result.at("/progress/completedSteps").asInt()).isEqualTo(2);
+        assertThat(result.path("progress").toString()).doesNotContain(login.path("token").asText(),login.path("tgt").asText());
         assertThat(result.at("/report/features").size()+result.at("/report/omissions").size()).isEqualTo(1);
         assertThat(result.toString()).doesNotContain("kerberosTgt","userToken","mediata-task-proof","outliers","histogram","categoryCounts");
     }

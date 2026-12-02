@@ -30,6 +30,8 @@ public class AgentPlanService {
     private static final Duration DRAFT_TTL = Duration.ofMinutes(5);
     private static final Duration RETENTION = Duration.ofMinutes(15);
     private static final Duration EXECUTION_TTL = Duration.ofSeconds(30);
+    private static final int MAX_RETAINED_PER_USER = 16;
+    private static final int MAX_RETAINED_GLOBAL = 128;
     private final JadeDemoRuntime runtime;
     private final AgentToolBridge bridge;
     private final ToolAccess access;
@@ -64,14 +66,19 @@ public class AgentPlanService {
         validate(ToolCallContext.readOnly(caller), request.scope(), steps);
         var now = clock.instant();
         var view = new PlanView(UUID.randomUUID().toString(), fingerprint(request.scope(), steps),
-                request.scope(), steps, State.AWAITING_CONFIRMATION, now.plus(DRAFT_TTL), true, null, null, null);
+                request.scope(), steps, State.AWAITING_CONFIRMATION, now.plus(DRAFT_TTL), true, null, null, null,
+                new PlanProgress(now,steps.size(),0,List.of(new ProgressEvent(0,now,ProgressActor.SYSTEM,ProgressStage.PLANNED,-1,null,"Plan prepared. Waiting for confirmation."))));
         synchronized (plans) {
             prune();
             if (closed) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Agent plans are unavailable");
             if (plans.values().stream().anyMatch(e -> e.owner.equals(caller.getName()) && active(e.view)))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "A plan is already active");
             // Do not evict replay protection before its retention deadline.
-            if (plans.size() >= 32) throw new ToolException(ToolError.Code.CAPACITY_EXCEEDED,
+            if (plans.values().stream().filter(e -> e.owner.equals(caller.getName())).count() >= MAX_RETAINED_PER_USER)
+                throw new ToolException(ToolError.Code.CAPACITY_EXCEEDED,
+                        "Your recent-plan limit has been reached; wait for older results to expire",
+                        ToolError.Retry.SAFE_TO_RETRY, ToolError.Outcome.NOT_STARTED);
+            if (plans.size() >= MAX_RETAINED_GLOBAL) throw new ToolException(ToolError.Code.CAPACITY_EXCEEDED,
                     "Agent plans are busy", ToolError.Retry.SAFE_TO_RETRY, ToolError.Outcome.NOT_STARTED);
             plans.put(view.id(), new Entry(caller.getName(), view));
         }
@@ -80,12 +87,12 @@ public class AgentPlanService {
 
     public PlanView run(Authentication caller, String id, String fingerprint, String userToken, String kerberosTgt) {
         Entry entry = owned(caller, id);
+        requireScope(caller, entry.view.scope());
+        validate(ToolCallContext.readOnly(caller), entry.view.scope(), entry.view.steps());
         ApprovedPlan approved;
         synchronized (entry) {
             if (fingerprint == null || !entry.view.fingerprint().equals(fingerprint))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Plan fingerprint does not match");
-            requireScope(caller, entry.view.scope());
-            validate(ToolCallContext.readOnly(caller), entry.view.scope(), entry.view.steps());
             if (entry.view.state() != State.AWAITING_CONFIRMATION) return snapshot(entry.view);
             if (!clock.instant().isBefore(entry.view.expiresAt()))
                 throw new ResponseStatusException(HttpStatus.GONE, "Plan expired");
@@ -98,7 +105,7 @@ public class AgentPlanService {
                 contexts.add(context);
             }
             approved = new ApprovedPlan(id, entry.view.scope(), copySteps(entry.view.steps()),
-                    List.copyOf(contexts), clock.instant().plus(EXECUTION_TTL));
+                    List.copyOf(contexts), clock.instant().plus(EXECUTION_TTL), progress -> updateProgress(entry,progress));
             entry.view = transition(entry.view, State.RUNNING, null, null, null);
         }
         try {
@@ -118,19 +125,18 @@ public class AgentPlanService {
 
     public PlanView get(Authentication caller, String id) {
         Entry entry = owned(caller, id);
-        synchronized (entry) {
-            requireScope(caller, entry.view.scope());
-            validate(ToolCallContext.readOnly(caller), entry.view.scope(), entry.view.steps());
-            return snapshot(entry.view);
-        }
+        // Scope and step inputs are immutable; database checks must not block live progress delivery.
+        requireScope(caller, entry.view.scope());
+        validate(ToolCallContext.readOnly(caller), entry.view.scope(), entry.view.steps());
+        return snapshot(entry.view);
     }
 
     public PlanView cancel(Authentication caller, String id) {
         Entry entry = owned(caller, id);
+        requireScope(caller, entry.view.scope());
         CompletableFuture<?> future;
         PlanView view;
         synchronized (entry) {
-            requireScope(caller, entry.view.scope());
             future = cancel(entry);
             view = snapshot(entry.view);
         }
@@ -192,6 +198,15 @@ public class AgentPlanService {
         }
     }
 
+    private void updateProgress(Entry entry,PlanProgress progress) {
+        synchronized(entry) {
+            if(entry.view.state()!=State.RUNNING || progress.totalSteps()!=entry.view.steps().size()) return;
+            var view=entry.view;
+            entry.view=new PlanView(view.id(),view.fingerprint(),view.scope(),view.steps(),view.state(),view.expiresAt(),
+                    view.requiresApproval(),view.finishedAt(),view.report(),view.error(),progress);
+        }
+    }
+
     private CompletableFuture<?> cancel(Entry entry) {
         if (!active(entry.view)) return null;
         entry.view = transition(entry.view, State.CANCELLED, clock.instant(), null, null);
@@ -241,20 +256,45 @@ public class AgentPlanService {
     private PlanView snapshot(PlanView view) {
         return new PlanView(view.id(), view.fingerprint(), view.scope(), copySteps(view.steps()), view.state(),
                 view.expiresAt(), view.requiresApproval(), view.finishedAt(),
-                view.report() == null ? null : json.convertValue(json.valueToTree(view.report()), SpecialistPlatform.PlanReport.class), view.error());
+                view.report() == null ? null : json.convertValue(json.valueToTree(view.report()), SpecialistPlatform.PlanReport.class), view.error(),view.progress());
     }
 
     private static PlanView transition(PlanView view, State state, Instant finishedAt,
                                        SpecialistPlatform.PlanReport report, ToolError error) {
         return new PlanView(view.id(), view.fingerprint(), view.scope(), view.steps(), state,
                 finishedAt == null ? view.expiresAt() : finishedAt.plus(RETENTION),
-                view.requiresApproval(), finishedAt, report, error);
+                view.requiresApproval(), finishedAt, report, error, terminalProgress(view,state));
+    }
+
+    private static PlanProgress terminalProgress(PlanView view,State state) {
+        var stage=switch(state) {
+            case COMPLETED -> ProgressStage.COMPLETED;
+            case SUBMITTED -> ProgressStage.SUBMITTED;
+            case FAILED -> ProgressStage.FAILED;
+            case CANCELLED -> ProgressStage.CANCELLED;
+            default -> null;
+        };
+        if(stage==null || view.progress()==null) return view.progress();
+        var previous=view.progress();
+        if(!previous.events().isEmpty() && previous.events().get(previous.events().size()-1).stage()==stage) return previous;
+        var events=new ArrayList<>(previous.events());
+        var now=Instant.now();
+        String message=switch(state) {
+            case COMPLETED -> "Plan completed.";
+            case SUBMITTED -> "Remote processing was accepted; completion has not been confirmed.";
+            case CANCELLED -> "Further delegation stopped. Remote work may still be running.";
+            default -> "Plan stopped. Check the outcome of any in-flight work before retrying.";
+        };
+        if(events.size()==64) events.remove(0);
+        long sequence=events.isEmpty()?0:events.get(events.size()-1).sequence()+1;
+        events.add(new ProgressEvent(sequence,now,ProgressActor.SYSTEM,stage,-1,null,message));
+        return new PlanProgress(now,previous.totalSteps(),previous.completedSteps(),events);
     }
 
     public enum State { AWAITING_CONFIRMATION, RUNNING, SUBMITTED, COMPLETED, FAILED, CANCELLED }
     public record PlanView(String id, String fingerprint, Scope scope, List<Step> steps, State state,
                            Instant expiresAt, boolean requiresApproval, Instant finishedAt,
-                           SpecialistPlatform.PlanReport report, ToolError error) { }
+                           SpecialistPlatform.PlanReport report, ToolError error,PlanProgress progress) { }
 
     private static final class Entry {
         final String owner;

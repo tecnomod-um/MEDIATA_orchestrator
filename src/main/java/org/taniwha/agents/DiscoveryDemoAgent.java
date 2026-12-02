@@ -105,7 +105,7 @@ final class DiscoveryDemoAgent extends Agent {
         }
         try {
             var message=AgentProtocol.request(gateway,session,current,json); replyToken=message.getReplyWith();
-            send(message); session.trace(message,current.toolName());
+            session.trace(message,current.toolName()); send(message);
         } catch(Exception failure) { session.fail(ToolError.Code.INTERNAL_ERROR,"The agent command could not be encoded"); doDelete(); }
     }
     private static String nodeId(Command command) {

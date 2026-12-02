@@ -38,6 +38,20 @@ class AgentInspectionServiceTest {
     void close() { service.close(); }
 
     @Test
+    void publishesOnlyTheOwnersLiveActivityAndFreezesItOnCancellation() {
+        allow(alice);
+        var tracked=new AgentFeedbackFuture<AgentContracts.InspectionReport>(5);
+        when(runtime.inspect(eq(alice),any())).thenReturn(tracked);
+        var started=service.start(alice,new Submission("project-1",1));
+        tracked.event(org.taniwha.agents.platform.PlatformContracts.ProgressStage.STARTED,"nodes.metadata","Working");
+        assertThat(service.get(alice,started.id()).progress().events()).hasSize(2);
+        assertNotFound(()->service.get(caller("bob"),started.id()));
+        var stopped=service.cancel(alice,started.id());
+        tracked.event(org.taniwha.agents.platform.PlatformContracts.ProgressStage.COMPLETED,"nodes.metadata","Late result");
+        assertThat(service.get(alice,started.id()).progress()).isEqualTo(stopped.progress());
+    }
+
+    @Test
     void rejectsSubmissionWithoutProjectAccessOrAuthentication() {
         assertThatThrownBy(() -> service.start(alice, new Submission("project-1", 1)))
                 .isInstanceOf(AccessDeniedException.class);

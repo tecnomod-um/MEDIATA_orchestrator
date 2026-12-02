@@ -46,7 +46,7 @@ public class AgentPlanController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary="Read your plan and specialist results",description="Terminal results are retained for 15 minutes; plans are not durable across application restarts.")
+    @Operation(summary="Read your plan, live specialist activity, and results",description="Caller-owned progress contains bounded, real assignment, acceptance, worker-start and completion events, without credentials or tool payloads. Terminal results are retained for 15 minutes; plans are not durable across application restarts.")
     public AgentPlanService.PlanView get(Authentication caller, @PathVariable("id") String id) {
         return service(caller).get(caller, id);
     }

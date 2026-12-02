@@ -40,6 +40,9 @@ class AgentDemoDeploymentIT {
         assertThat(run.path("projectId").asText()).isEqualTo(project);
         assertThat(run.path("report").path("messages").size()).isGreaterThanOrEqualTo(9);
         assertThat(run.path("finishedAt").isTextual()).isTrue();
+        assertThat(run.at("/progress/events").toString()).contains("ACCEPTED","STARTED","COMPLETED");
+        assertThat(run.at("/progress/completedSteps").asInt()).isEqualTo(run.at("/progress/totalSteps").asInt());
+        assertThat(run.path("progress").toString()).doesNotContain(login.path("token").asText(),"mediata-task-proof");
         var unchanged=json.readTree(http.exchange(base+"/api/agents/inspections/"+id,HttpMethod.DELETE,new HttpEntity<>(headers),String.class).getBody());
         assertThat(unchanged).isEqualTo(run);
     }

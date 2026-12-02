@@ -25,7 +25,7 @@ public class PlatformCapabilitiesController {
                            List<String> tools,List<String> requiredInputs,List<String> outputs,List<String> limitations) { }
     public record Gap(String code,String description) { }
     public record Capabilities(boolean enabled,int contractVersion,int maxPlanSteps,
-                               List<Specialist> specialists,List<Workflow> workflows,List<Gap> gaps,List<String> humanOnly) { }
+                               List<Specialist> specialists,List<Workflow> workflows,List<Gap> gaps,List<String> humanOnly,boolean administrator) { }
     private final ObjectProvider<AgentToolBridge> bridges;
     private final ObjectProvider<SpecialistRolePolicy> policies;
     private final ToolAccess access;
@@ -41,14 +41,14 @@ public class PlatformCapabilitiesController {
     public Capabilities capabilities(Authentication caller) {
         access.requireUser(caller);
         var bridge=bridges.getIfAvailable();
-        if(bridge==null) return new Capabilities(false,1,12,List.of(),List.of(),gaps(),humanOnly());
+        if(bridge==null) return new Capabilities(false,1,12,List.of(),List.of(),gaps(),humanOnly(),access.isAdmin(caller));
         var policy=policies.getObject();
         var tools=bridge.catalogue();
         var specialists=new ArrayList<Specialist>();
         for(var role:PlatformContracts.Role.values()) specialists.add(new Specialist(role,
                 tools.stream().filter(tool->policy.roleFor(tool.name())==role).toList()));
         Map<String,ToolCatalog.Descriptor> byName=tools.stream().collect(Collectors.toMap(ToolCatalog.Descriptor::name,Function.identity()));
-        return new Capabilities(true,1,12,List.copyOf(specialists),workflows(byName),gaps(),humanOnly());
+        return new Capabilities(true,1,12,List.copyOf(specialists),workflows(byName),gaps(),humanOnly(),access.isAdmin(caller));
     }
 
     private List<Workflow> workflows(Map<String,ToolCatalog.Descriptor> tools) {
