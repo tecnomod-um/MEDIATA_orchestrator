@@ -12,11 +12,15 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 import org.taniwha.agents.AgentContracts.*;
 import org.taniwha.tools.*;
+import org.taniwha.agents.platform.AgentToolBridge;
+import org.taniwha.agents.platform.SpecialistRolePolicy;
+import org.taniwha.agents.platform.SpecialistPlatform;
+import org.taniwha.agents.platform.PlatformContracts.ApprovedPlan;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** A local, opt-in JADE platform. It never gives agents general-purpose tool execution or write approval. */
+/** Local, opt-in JADE platform. Approval remains a host responsibility, never an agent capability. */
 @Component
 @ConditionalOnProperty(name="mediata.agents.enabled",havingValue="true")
 public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
@@ -27,6 +31,9 @@ public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
     private final ToolAccess access;
     private final ObjectMapper json;
     private final int port,timeoutSeconds;
+    private final AgentToolBridge bridge;
+    private final SpecialistRolePolicy roles;
+    private SpecialistPlatform specialists;
     private final Semaphore slots=new Semaphore(CAPACITY);
     private final ConcurrentHashMap<String,InspectionSession<?>> sessions=new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String,AgentController> inspectors=new ConcurrentHashMap<>();
@@ -40,8 +47,17 @@ public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
     public JadeDemoRuntime(ReadToolAdapter tools,ToolAccess access,ObjectMapper json,
                            @Value("${mediata.agents.port:19099}") int port,
                            @Value("${mediata.agents.timeout-seconds:30}") int timeoutSeconds) {
+        this(tools,access,json,port,timeoutSeconds,null,null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public JadeDemoRuntime(ReadToolAdapter tools,ToolAccess access,ObjectMapper json,
+                           @Value("${mediata.agents.port:19099}") int port,
+                           @Value("${mediata.agents.timeout-seconds:30}") int timeoutSeconds,
+                           AgentToolBridge bridge,SpecialistRolePolicy roles) {
         if(port<0 || port>65535 || timeoutSeconds<1 || timeoutSeconds>120) throw new IllegalArgumentException("Invalid local JADE configuration");
         this.tools=tools; this.access=access; this.json=json; this.port=port; this.timeoutSeconds=timeoutSeconds;
+        this.bridge=bridge; this.roles=roles;
     }
 
     @Override public synchronized void start() {
@@ -73,6 +89,10 @@ public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
             var ready=new CompletableFuture<Void>();
             var gateway=container.acceptNewAgent(gatewayName,new ToolGatewayAgent(tools,json,sessions,workers,ready));
             gateway.start(); ready.get(10,TimeUnit.SECONDS);
+            if(bridge!=null) {
+                specialists=new SpecialistPlatform(container,bridge,roles,json,workers);
+                specialists.start();
+            }
             running=true;
         } catch(Exception failure) {
             stop(); throw new IllegalStateException("The local JADE platform could not start",failure);
@@ -98,6 +118,24 @@ public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
                 ToolError.Retry.SAFE_TO_RETRY,ToolError.Outcome.NOT_STARTED);
         var session=new InspectionSession<DatasetSummaryContracts.Report>(request,policy,context,Instant.now().plusSeconds(timeoutSeconds));
         return launch(session,new DatasetSummaryAgent(session,gatewayName,json,policy));
+    }
+
+    public synchronized CompletableFuture<SpecialistPlatform.PlanReport> executePlan(ApprovedPlan plan) {
+        if(plan==null || plan.contexts().isEmpty()) throw new IllegalArgumentException("An approved host plan is required");
+        access.requireUser(plan.contexts().get(0).authentication());
+        if(!running || specialists==null) throw unavailable();
+        if(!slots.tryAcquire()) throw new ToolException(ToolError.Code.CAPACITY_EXCEEDED,"Agents are busy",
+                ToolError.Retry.SAFE_TO_RETRY,ToolError.Outcome.NOT_STARTED);
+        CompletableFuture<SpecialistPlatform.PlanReport> future;
+        try { future=specialists.execute(plan); }
+        catch(RuntimeException failure) { slots.release(); throw failure; }
+        long remaining=Math.min(TimeUnit.SECONDS.toMillis(timeoutSeconds),
+                java.time.Duration.between(Instant.now(),plan.deadline()).toMillis());
+        var timeout=timer.schedule(()->future.completeExceptionally(new ToolException(ToolError.Code.TIMEOUT,
+                "Plan execution timed out; reconcile completed or in-flight operations before retrying",
+                ToolError.Retry.RECONCILE_FIRST,ToolError.Outcome.UNKNOWN)),Math.max(1,remaining),TimeUnit.MILLISECONDS);
+        future.whenComplete((report,failure)->{ timeout.cancel(false); slots.release(); });
+        return future;
     }
 
     private <R> CompletableFuture<R> launch(InspectionSession<R> session,jade.core.Agent implementation) {
@@ -128,6 +166,7 @@ public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
         var active=new ArrayList<>(inspectors.values());
         sessions.values().forEach(session->session.fail(ToolError.Code.DEPENDENCY_UNAVAILABLE,"The local agent platform stopped"));
+        if(specialists!=null) { specialists.close(); specialists=null; }
         active.forEach(JadeDemoRuntime::kill);
         if(workers!=null) workers.shutdownNow();
         if(timer!=null) timer.shutdownNow();
