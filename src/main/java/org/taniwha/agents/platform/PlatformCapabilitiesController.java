@@ -60,8 +60,8 @@ public class PlatformCapabilitiesController {
                 List.of("datasets.profile","datasets.filter"),List.of("projectId","nodeId","fileName","Optional variables and explicit filters"),
                 List.of("Released aggregates","Suppression notices","Decisions and FIPA trace"),List.of("Filtering is conditional; cohort criteria are never invented.")));
         result.add(definition(tools,"draft-harmonization","Draft harmonization mappings",Mode.REVIEWED_TOOL_PLAN,
-                List.of("datasets.extract_elements","mappings.suggest"),List.of("Project-scoped source datasets","Explicit target schema","Column metadata for the suggestion step"),
-                List.of("Source element metadata","Draft mappings, not applied"),List.of("Step inputs are explicit; automatic output-to-input conversion is not implemented.","Clinical suitability requires human review.")));
+                List.of("mappings.draft_from_datasets"),List.of("Project-scoped source datasets","Explicit target schema","Optional terminology annotations"),
+                List.of("Draft mappings, not applied"),List.of("Fetches released variable metadata before suggesting mappings.","Clinical suitability requires human review.")));
         result.add(definition(tools,"find-registry-transformations","Find registry transformations",Mode.REVIEWED_TOOL_PLAN,
                 List.of("semantic_cde.registry_matches","semantic_cde.score_candidates"),List.of("Source dataset","Explicit candidates to score"),
                 List.of("Registry matches","Candidate scores"),List.of("A score is not approval to execute a clinical transformation.")));

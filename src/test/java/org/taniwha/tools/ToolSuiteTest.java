@@ -121,9 +121,9 @@ class ToolSuiteTest {
                     TerminologyTools.class, ProvenanceTools.class, ToolCatalog.class, NodeToolClient.class,
                     NodeJobTracker.class, NodeMetadataTools.class, NodeDatasetTools.class, NodeFileTools.class,
                     WorkspaceTools.class, CsvTools.class, ToolInvocationGuard.class, ToolProxyConfiguration.class,
-                    ToolAvailability.class, FhirTools.class, SecurePoolingTools.class);
+                    ToolAvailability.class, FhirTools.class, SecurePoolingTools.class, MappingPreparationTools.class);
             context.refresh();
-            assertThat(context.getBean(ToolCatalog.class).operations()).hasSize(46);
+            assertThat(context.getBean(ToolCatalog.class).operations()).hasSize(47);
             context.getBean(ToolCatalog.class).operations().forEach(tool -> {
                 assertSchemaReferences(tool.inputSchema(), tool.inputSchema());
                 assertSchemaReferences(tool.outputSchema(), tool.outputSchema());

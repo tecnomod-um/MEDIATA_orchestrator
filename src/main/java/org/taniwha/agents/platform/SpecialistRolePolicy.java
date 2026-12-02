@@ -35,7 +35,7 @@ public class SpecialistRolePolicy {
                 "node_jobs.status", "node_jobs.result", "node_jobs.cancel");
         assign(roles, Role.TERMINOLOGY, "terminology.search_snomed", "ontology.search_classes", "ontology.class_fields");
         assign(roles, Role.MAPPING, "schema.get", "mappings.suggest", "mappings.enrich", "columns.rank_similar",
-                "semantic_cde.score_candidates");
+                "semantic_cde.score_candidates", "mappings.draft_from_datasets");
         assign(roles, Role.DATA_PREPARATION, "csv.reformat", "cleaning.validate", "cleaning.normalization_stats",
                 "cleaning.start", "node_files.save_elements");
         assign(roles, Role.HARMONIZATION, "harmonization.start");

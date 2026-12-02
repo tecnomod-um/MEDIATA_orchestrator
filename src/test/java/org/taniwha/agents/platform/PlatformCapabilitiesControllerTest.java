@@ -26,7 +26,7 @@ class PlatformCapabilitiesControllerTest {
         var policy=new SpecialistRolePolicy(mock(ToolCatalog.class));
         when(bridges.getIfAvailable()).thenReturn(bridge); when(policies.getObject()).thenReturn(policy);
         var names=List.of("system.capabilities","projects.list","nodes.list","nodes.metadata","nodes.fdp_metadata",
-                "datasets.profile","datasets.filter","datasets.extract_elements","mappings.suggest",
+                "datasets.profile","datasets.filter","datasets.extract_elements","mappings.suggest","mappings.draft_from_datasets",
                 "semantic_cde.registry_matches","semantic_cde.score_candidates","cleaning.validate","cleaning.start",
                 "harmonization.start","provenance.export","rdf.generate");
         when(bridge.catalogue()).thenReturn(names.stream().map(this::descriptor).toList());
