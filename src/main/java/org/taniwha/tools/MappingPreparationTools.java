@@ -18,7 +18,7 @@ public class MappingPreparationTools implements ToolProvider {
 
     @ToolOperation(name="mappings.draft_from_datasets", effect=ToolOperation.Effect.COMPUTE,
             permission=ToolOperation.Permission.NODE_ACCESS,
-            description="Fetch approved variable/domain metadata for up to ten datasets at one node and draft mappings to an explicit target schema. Optional supplied terminology annotations are preserved. Never applies or saves mappings; at most 250 variables and 500 domain values per variable.")
+            description="Fetch approved variable/domain metadata for up to ten datasets at one node and draft mappings to an explicit target schema. Returns the released sourceColumns alongside the hierarchy so a user can review and load the draft. Optional terminology annotations are preserved. Never applies or saves mappings; at most 250 variables and 500 domain values per variable.")
     public MappingSuggestResponseDTO draft(ToolCallContext context, Draft request) {
         var metadata = datasets.elements(context, new Datasets(request.node(), request.fileNames()));
         if (metadata == null || !metadata.isArray() || metadata.size() != request.fileNames().size()) throw invalid();
@@ -54,7 +54,8 @@ public class MappingPreparationTools implements ToolProvider {
         }
         var input = new MappingSuggestRequestDTO();
         input.setElementFiles(List.copyOf(columns.values())); input.setSchema(request.targetSchema().toString());
-        return mappings.suggest(context.authentication(), input);
+        var result=mappings.suggest(context.authentication(), input);
+        return new MappingSuggestResponseDTO(result.isSuccess(),result.getMessage(),result.getHierarchy(),input.getElementFiles());
     }
 
     private static ToolException invalid() {

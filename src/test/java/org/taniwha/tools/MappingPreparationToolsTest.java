@@ -24,7 +24,14 @@ class MappingPreparationToolsTest {
         when(datasets.elements(eq(context),any())).thenReturn(json.readTree("[{\"fileName\":\"input.csv\",\"elements\":[{\"column\":\"Sex\",\"values\":[\"F\",\"M\"]}]}]"));
         var expected=new MappingSuggestResponseDTO(true,"draft",List.of());
         when(mappings.suggest(eq(context.authentication()),any())).thenReturn(expected);
-        assertThat(tools.draft(context,request(List.of(new Annotation("input.csv","Sex","SCT sex",Map.of("F","Female")))))).isSameAs(expected);
+        var result=tools.draft(context,request(List.of(new Annotation("input.csv","Sex","SCT sex",Map.of("F","Female")))));
+        assertThat(result.getHierarchy()).isEqualTo(expected.getHierarchy());
+        assertThat(result.getSourceColumns()).singleElement().satisfies(source->{
+            assertThat(source.getFileName()).isEqualTo("input.csv");
+            assertThat(source.getColumn()).isEqualTo("Sex");
+            assertThat(source.getTerminology()).isEqualTo("SCT sex");
+            assertThat(source.getValues()).containsExactly("F","M");
+        });
         var capture=org.mockito.ArgumentCaptor.forClass(MappingSuggestRequestDTO.class);
         verify(mappings).suggest(eq(context.authentication()),capture.capture());
         var column=capture.getValue().getElementFiles().get(0);
