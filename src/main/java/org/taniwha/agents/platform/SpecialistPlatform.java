@@ -34,6 +34,7 @@ public final class SpecialistPlatform implements AutoCloseable {
     private final SpecialistRolePolicy roles;
     private final ObjectMapper json;
     private final ThreadPoolExecutor workers;
+    private final org.taniwha.agents.mcp.McpAgentClient mcp;
     private final String namespace="specialist-"+UUID.randomUUID();
     private final Map<Role,Specialist> specialists=new EnumMap<>(Role.class);
     private final List<AgentController> permanent=new ArrayList<>();
@@ -42,9 +43,15 @@ public final class SpecialistPlatform implements AutoCloseable {
 
     public SpecialistPlatform(AgentContainer container,AgentToolBridge bridge,SpecialistRolePolicy roles,
                               ObjectMapper json,ThreadPoolExecutor workers) {
+        this(container,bridge,roles,json,workers,null);
+    }
+
+    public SpecialistPlatform(AgentContainer container,AgentToolBridge bridge,SpecialistRolePolicy roles,
+                              ObjectMapper json,ThreadPoolExecutor workers,org.taniwha.agents.mcp.McpAgentClient mcp) {
         this.container=Objects.requireNonNull(container); this.bridge=Objects.requireNonNull(bridge);
         this.roles=Objects.requireNonNull(roles); this.json=Objects.requireNonNull(json);
         this.workers=Objects.requireNonNull(workers);
+        this.mcp=mcp;
     }
 
     public record StepResult(int index,String tool,Role role,JsonNode result,ToolError error) { }
@@ -281,7 +288,8 @@ public final class SpecialistPlatform implements AutoCloseable {
             synchronized(session) {
                 if(session.future.isDone()) return;
                 if(session.expired()) { complete(session,index,request,failure(session,ToolError.Code.TIMEOUT,ToolError.Outcome.NOT_STARTED)); return; }
-                session.emit(ProgressActor.valueOf(role.name()),ProgressStage.STARTED,index,"Working on the assigned step.");
+                session.emit(ProgressActor.valueOf(role.name()),ProgressStage.STARTED,index,
+                        mcp==null?"Working on the assigned step.":"Discovering the MCP tool and executing the assigned step.");
             }
             var step=session.plan.steps().get(index);
             boolean mutation=false;
@@ -290,7 +298,8 @@ public final class SpecialistPlatform implements AutoCloseable {
                 mutation=effect==ToolOperation.Effect.WRITE || effect==ToolOperation.Effect.START_PROCESSING;
                 if(session.future.isDone() || Thread.currentThread().isInterrupted()) return;
                 if(session.expired()) { complete(session,index,request,failure(session,ToolError.Code.TIMEOUT,ToolError.Outcome.NOT_STARTED)); return; }
-                JsonNode result=bridge.invoke(role,session.plan.contexts().get(index),session.plan.scope(),step);
+                JsonNode result=mcp==null?bridge.invoke(role,session.plan.contexts().get(index),session.plan.scope(),step)
+                        :mcp.invoke(role,session.plan.contexts().get(index),session.plan.scope(),step);
                 var size=new OutputStream() {
                     int count;
                     public void write(int value) throws IOException { if(++count>MAX_BYTES-session.bytes) throw new IOException("Result limit"); }

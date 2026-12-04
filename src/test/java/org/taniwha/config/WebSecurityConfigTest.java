@@ -30,6 +30,18 @@ class WebSecurityConfigTest {
             ctx.refresh();
             SecurityFilterChain chain = ctx.getBean(SecurityFilterChain.class);
             assertThat(chain).as("securityFilterChain").isNotNull();
+            var translation=(org.springframework.security.web.access.ExceptionTranslationFilter)chain.getFilters().stream()
+                    .filter(org.springframework.security.web.access.ExceptionTranslationFilter.class::isInstance).findFirst().orElseThrow();
+            for(String path:java.util.List.of("/api/mcp","/nodes/connect/list","/schema")) {
+                var request=new org.springframework.mock.web.MockHttpServletRequest("POST","/taniwha"+path);
+                request.setContextPath("/taniwha");
+                request.setServletPath(path);
+                var response=new org.springframework.mock.web.MockHttpServletResponse();
+                translation.getAuthenticationEntryPoint().commence(request,response,
+                        new org.springframework.security.authentication.InsufficientAuthenticationException("Authentication required"));
+                assertThat(response.getStatus()).isEqualTo(path.equals("/api/mcp")?401:403);
+                assertThat(response.getHeader("WWW-Authenticate")).isEqualTo(path.equals("/api/mcp")?"Bearer realm=\"MEDIATA\"":null);
+            }
 
             PasswordEncoder encoder = ctx.getBean(PasswordEncoder.class);
             assertThat(encoder).isInstanceOf(BCryptPasswordEncoder.class);
@@ -54,7 +66,9 @@ class WebSecurityConfigTest {
                             "Cache-Control",
                             "Content-Type",
                             "Kerberos-TGT",
-                            "X-Node-Authorization");
+                            "X-Node-Authorization",
+                            "MCP-Protocol-Version",
+                            "Mcp-Session-Id");
             assertThat(cfg.getExposedHeaders())
                     .containsExactly("Authorization", "X-Node-Proxy");
             assertThat(cfg.getAllowCredentials()).isTrue();

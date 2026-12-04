@@ -64,12 +64,12 @@ public class JwtRequestFilter extends OncePerRequestFilter {
         String jwtToken = extractJwtToken(request, response);
         if (jwtToken == null) return;
 
-        String username = validateTokenAndExtractUsername(jwtToken, response);
+        String username = validateTokenAndExtractUsername(request, jwtToken, response);
         if (username == null) return;
 
         if (!jwtTokenUtil.isUserAccessToken(jwtToken)) {
             filterLogger.warn("JWT token is not scoped for central user access");
-            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid token purpose");
+            unauthorized(request, response, "Invalid token purpose");
             return;
         }
 
@@ -110,27 +110,27 @@ public class JwtRequestFilter extends OncePerRequestFilter {
             return requestTokenHeader.substring(7);
         else {
             filterLogger.warn("JWT Token does not begin with Bearer String");
-            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "JWT Token does not begin with Bearer String");
+            unauthorized(request, response, "JWT Token does not begin with Bearer String");
             return null;
         }
     }
 
-    private String validateTokenAndExtractUsername(String jwtToken, HttpServletResponse response) throws IOException {
+    private String validateTokenAndExtractUsername(HttpServletRequest request, String jwtToken, HttpServletResponse response) throws IOException {
         try {
             return jwtTokenUtil.getUsernameFromToken(jwtToken);
         } catch (IllegalArgumentException e) {
             filterLogger.warn("Unable to get JWT Token: {}", e.getMessage());
-            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Unable to get JWT Token");
+            unauthorized(request, response, "Unable to get JWT Token");
         } catch (ExpiredJwtException e) {
             filterLogger.warn("JWT Token has expired");
             response.setHeader("X-Token-Expired", "true");
-            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "JWT Token has expired");
+            unauthorized(request, response, "JWT Token has expired");
         } catch (SignatureException e) {
             filterLogger.warn("Invalid JWT Signature");
-            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid JWT Signature");
+            unauthorized(request, response, "Invalid JWT Signature");
         } catch (MalformedJwtException e) {
             filterLogger.warn("Malformed JWT Token");
-            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Malformed JWT Token");
+            unauthorized(request, response, "Malformed JWT Token");
         }
         return null;
     }
@@ -154,10 +154,22 @@ public class JwtRequestFilter extends OncePerRequestFilter {
                 }
             } catch (UsernameNotFoundException e) {
                 filterLogger.warn("User not found: {}", username);
-                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "User not found");
+                unauthorized(request, response, "User not found");
                 return false;
             }
         }
         return true;
+    }
+
+    private void unauthorized(HttpServletRequest request, HttpServletResponse response, String message) throws IOException {
+        String context = request.getContextPath();
+        String path = (context == null ? "" : context) + "/api/mcp";
+        if (path.equals(request.getRequestURI())) {
+            response.setHeader("WWW-Authenticate", "Bearer realm=\"MEDIATA\"");
+            // Avoid an /error redispatch replacing the MCP authentication challenge.
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        } else {
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, message);
+        }
     }
 }

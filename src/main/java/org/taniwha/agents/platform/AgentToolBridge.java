@@ -109,7 +109,8 @@ public class AgentToolBridge {
             result = binding.method().invoke(binding.bean(), arguments);
         } catch (InvocationTargetException failure) {
             if (failure.getCause() instanceof Error fatal) throw fatal;
-            throw ToolErrors.classify(failure.getCause(), false);
+            throw ToolErrors.classify(failure.getCause(), descriptor.effect() == ToolOperation.Effect.WRITE
+                    || descriptor.effect() == ToolOperation.Effect.START_PROCESSING);
         } catch (IllegalAccessException failure) {
             throw new IllegalStateException("Registered tool is not invocable", failure);
         }

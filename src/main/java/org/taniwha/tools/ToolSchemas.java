@@ -22,6 +22,17 @@ final class ToolSchemas {
 
     static JsonNode schema(Type type) { return CACHE.computeIfAbsent(type, ToolSchemas::resolve).deepCopy(); }
 
+    static JsonNode nullable(JsonNode schema) {
+        var root=Json31.mapper().createObjectNode();
+        var value=(ObjectNode)schema.deepCopy();
+        var dialect=value.remove("$schema");
+        var definitions=value.remove("$defs");
+        if(dialect!=null) root.set("$schema",dialect);
+        if(definitions!=null) root.set("$defs",definitions);
+        root.putArray("anyOf").add(value).addObject().put("type","null");
+        return root;
+    }
+
     private static JsonNode resolve(Type type) {
         var mapper = Json31.mapper();
         if (type == Void.class) return mapper.createObjectNode().put("$schema", "https://json-schema.org/draft/2020-12/schema")

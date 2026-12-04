@@ -16,6 +16,10 @@ public class ReadToolAdapter {
     private final NodeMetadataTools metadata;
     private final ObjectMapper mapper;
     private final SummaryToolAdapter summaries;
+    private org.taniwha.agents.mcp.McpAgentClient mcp;
+
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setMcpClient(org.taniwha.agents.mcp.McpAgentClient mcp) { this.mcp=mcp; }
 
     public ReadToolAdapter(DiscoveryTools discovery, NodeMetadataTools metadata, ObjectMapper mapper) {
         this(discovery,metadata,mapper,null);
@@ -30,6 +34,10 @@ public class ReadToolAdapter {
     }
 
     public JsonNode execute(ToolCallContext context, Command command) {
+        if(mcp!=null && mcp.discover(context).stream().noneMatch(tool->tool.name().equals(command.toolName())))
+            throw new org.taniwha.tools.ToolException(org.taniwha.tools.ToolError.Code.DEPENDENCY_UNAVAILABLE,
+                    "Required tool was not discovered through MCP",org.taniwha.tools.ToolError.Retry.NEVER,
+                    org.taniwha.tools.ToolError.Outcome.NOT_STARTED);
         Object result;
         if (command instanceof Capabilities) {
             result = discovery.capabilities(context.authentication());

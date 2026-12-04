@@ -128,6 +128,20 @@ class ToolSuiteTest {
                 assertSchemaReferences(tool.inputSchema(), tool.inputSchema());
                 assertSchemaReferences(tool.outputSchema(), tool.outputSchema());
             });
+            var catalog=context.getBean(ToolCatalog.class);
+            var roles=new org.taniwha.agents.platform.SpecialistRolePolicy(catalog);
+            var bridge=new org.taniwha.agents.platform.AgentToolBridge(catalog,
+                    List.copyOf(context.getBeansOfType(ToolProvider.class).values()),roles,json,
+                    context.getBean(jakarta.validation.Validator.class),access,projects);
+            var adapter=new org.taniwha.agents.mcp.McpToolAdapter(bridge,roles,access,json,
+                    new io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper(json));
+            assertThat(adapter.tools()).hasSize(catalog.operations().size());
+            adapter.tools().forEach(specification->{
+                com.fasterxml.jackson.databind.JsonNode input=json.valueToTree(specification.tool().inputSchema());
+                com.fasterxml.jackson.databind.JsonNode output=json.valueToTree(specification.tool().outputSchema());
+                assertSchemaReferences(input,input);
+                assertSchemaReferences(output,output);
+            });
             verifyNoInteractions(users, projects, nodes, nodeAccess, mapping, similar, scoring, rdf, provenance);
         }
     }

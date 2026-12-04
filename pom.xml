@@ -55,6 +55,16 @@
     </dependencyManagement>
     <dependencies>
         <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp</artifactId>
+            <version>0.18.2</version>
+        </dependency>
+        <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp-spring-webmvc</artifactId>
+            <version>0.18.2</version>
+        </dependency>
+        <dependency>
             <groupId>com.gitlab.jade-project</groupId>
             <artifactId>jade</artifactId>
             <version>${jade.version}</version>

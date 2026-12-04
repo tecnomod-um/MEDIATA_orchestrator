@@ -36,9 +36,18 @@ public class WebSecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        var challenges = new java.util.LinkedHashMap<org.springframework.security.web.util.matcher.RequestMatcher,
+                org.springframework.security.web.AuthenticationEntryPoint>();
+        challenges.put(request -> "/api/mcp".equals(request.getServletPath()), (request,response,failure) -> {
+            response.setHeader("WWW-Authenticate", "Bearer realm=\"MEDIATA\"");
+            response.setStatus(401);
+        });
+        var entryPoint = new org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint(challenges);
+        entryPoint.setDefaultEntryPoint(new org.springframework.security.web.authentication.Http403ForbiddenEntryPoint());
         http
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(entryPoint))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/actuator/health/**", "/actuator/info/**",
@@ -79,7 +88,9 @@ public class WebSecurityConfig {
                 "Cache-Control",
                 "Content-Type",
                 "Kerberos-TGT",
-                "X-Node-Authorization"
+                "X-Node-Authorization",
+                "MCP-Protocol-Version",
+                "Mcp-Session-Id"
         ));
         configuration.setExposedHeaders(Arrays.asList("Authorization", "X-Node-Proxy"));
         configuration.setAllowCredentials(true);

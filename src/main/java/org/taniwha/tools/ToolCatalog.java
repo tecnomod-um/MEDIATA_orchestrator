@@ -42,10 +42,12 @@ public class ToolCatalog {
                     throw new IllegalStateException("Node mutations require an explicit node scope: " + operation.name());
                 }
                 Type output = method.getGenericReturnType();
+                JsonNode outputSchema = ToolSchemas.schema(output);
+                if (method.isAnnotationPresent(org.springframework.lang.Nullable.class)) outputSchema = ToolSchemas.nullable(outputSchema);
                 descriptors.add(new Descriptor(operation.name(), operation.description(), operation.effect(),
                         operation.permission(), input, output, operation.version(), operation.execution(), operation.cancellationSupported(),
                         mutation ? ToolError.Retry.SAME_INVOCATION : ToolError.Retry.SAFE_TO_RETRY,
-                        mutation ? 86400 : 0, ToolSchemas.schema(input), ToolSchemas.schema(output),
+                        mutation ? 86400 : 0, ToolSchemas.schema(input), outputSchema,
                         operation.capability(), availability.enabled(operation.capability())));
             }
         }

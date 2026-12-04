@@ -62,6 +62,24 @@ class JwtRequestFilterTest {
     }
 
     @Test
+    void mcpChallengesMissingAndInvalidTokensWithoutAnErrorRedispatch() throws Exception {
+        when(jwtTokenUtil.getUsernameFromToken("broken")).thenThrow(new MalformedJwtException("Invalid token"));
+        for(String context:java.util.List.of("","/taniwha")) {
+            for(boolean invalid:java.util.List.of(false,true)) {
+                var mcp=new org.springframework.mock.web.MockHttpServletRequest("POST",context+"/api/mcp");
+                mcp.setContextPath(context);
+                if(invalid) mcp.addHeader("Authorization","Bearer broken");
+                var result=new org.springframework.mock.web.MockHttpServletResponse();
+                jwtRequestFilter.doFilterInternal(mcp,result,filterChain);
+                assertThat(result.getStatus()).isEqualTo(401);
+                assertThat(result.getHeader("WWW-Authenticate")).isEqualTo("Bearer realm=\"MEDIATA\"");
+                assertThat(result.getErrorMessage()).isNull();
+            }
+        }
+        verifyNoInteractions(filterChain);
+    }
+
+    @Test
     void asyncRedispatchReauthenticatesAndDoesNotTrustAnEarlierDispatch() throws Exception {
         var async=new org.springframework.mock.web.MockHttpServletRequest("POST","/api/agents/demo/inspect");
         async.setDispatcherType(jakarta.servlet.DispatcherType.ASYNC);

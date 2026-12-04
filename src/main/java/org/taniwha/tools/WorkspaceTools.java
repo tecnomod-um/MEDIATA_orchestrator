@@ -25,6 +25,7 @@ public class WorkspaceTools implements ToolProvider {
     }
 
     @ToolOperation(name = "schema.get", description = "Read the existing global in-memory common schema. It is not a project-scoped or persistent schema.")
+    @org.springframework.lang.Nullable
     public String schema(Authentication caller) { access.requireUser(caller); return schemas.getSchema(); }
 
     @ToolOperation(name = "schema.save", description = "Replace the global in-memory schema; administrator and explicit host approval required.", effect = ToolOperation.Effect.WRITE, permission = ToolOperation.Permission.ADMIN)

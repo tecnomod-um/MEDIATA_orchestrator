@@ -34,6 +34,10 @@ public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
     private final AgentToolBridge bridge;
     private final SpecialistRolePolicy roles;
     private SpecialistPlatform specialists;
+    private org.taniwha.agents.mcp.McpAgentClient mcp;
+
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setMcpClient(org.taniwha.agents.mcp.McpAgentClient mcp) { this.mcp=mcp; }
     private final Semaphore slots=new Semaphore(CAPACITY);
     private final ConcurrentHashMap<String,InspectionSession<?>> sessions=new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String,AgentController> inspectors=new ConcurrentHashMap<>();
@@ -90,7 +94,7 @@ public class JadeDemoRuntime implements SmartLifecycle,AutoCloseable {
             var gateway=container.acceptNewAgent(gatewayName,new ToolGatewayAgent(tools,json,sessions,workers,ready));
             gateway.start(); ready.get(10,TimeUnit.SECONDS);
             if(bridge!=null) {
-                specialists=new SpecialistPlatform(container,bridge,roles,json,workers);
+                specialists=new SpecialistPlatform(container,bridge,roles,json,workers,mcp);
                 specialists.start();
             }
             running=true;
