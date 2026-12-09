@@ -42,6 +42,16 @@ public class JwtTokenUtil {
         return doGenerateToken(claims, subject);
     }
 
+    public String generateCleaningTransactionToken(String actor, String nodeOrigin, String transaction, String action, String bodyHash) {
+        String id = java.util.UUID.fromString(transaction).toString();
+        if (!java.util.Set.of("prepare", "apply", "commit", "abort", "status").contains(action)) throw new IllegalArgumentException("Invalid transaction action");
+        return Jwts.builder().subject(actor).issuer("mediata-orchestrator")
+                .audience().add(nodeOrigin.replaceAll("/+$", "")).and()
+                .claim("token_use", "cleaning_transaction").claim("operation_path", "/api/files/clean/transactions/" + id + "/" + action)
+                .claim("body_hash", bodyHash).issuedAt(new Date()).expiration(new Date(System.currentTimeMillis() + 120_000))
+                .signWith(getSigningKey()).compact();
+    }
+
     private String doGenerateToken(Map<String, Object> claims, String subject) {
         JwtBuilder builder = Jwts.builder()
                 .claims(claims)

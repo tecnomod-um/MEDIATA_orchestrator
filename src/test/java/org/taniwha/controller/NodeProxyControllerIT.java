@@ -148,6 +148,23 @@ class NodeProxyControllerIT {
     }
 
     @Test
+    void proxyPreservesTypedCleaningFilterAndValidationCapability() throws Exception {
+        customResponseBody = "{\"valid\":true,\"inputRows\":7,\"outputRows\":6,\"outputColumns\":1,\"rowFilterApplied\":true,\"retainedCohortPolicyVersion\":1}";
+        String filter = """
+                {"filterRows":true,"rowFilter":{"action":"REMOVE","match":"ALL","invalidPolicy":"FAIL",
+                "rules":[{"column":"Age","type":"DECIMAL","operator":"LT","values":["17.000000000000000001"]}]}}
+                """;
+        var response=mockMvc.perform(post("/nodes/proxy/node1/taniwha/api/files/clean/validate")
+                        .queryParam("category","DATASETS").queryParam("name","cohort.csv")
+                        .header("Authorization","Bearer central-token").header("X-Node-Authorization","Bearer node-token")
+                        .contentType("application/json").content(filter))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(customResponseBody,response.getResponse().getContentAsString());
+        assertEquals(filter,capturedRequests.get(0).body());
+        assertEquals("Bearer node-token",capturedRequests.get(0).authorization());
+    }
+
+    @Test
     void proxyPreservesProtectedCountsAndTheirUncertaintyWithoutReconstructingThem() throws Exception {
         customResponseBody = """
                 {"version":5,"group":"North","rowEpsilon":2.77,"selectionScope":"group",
